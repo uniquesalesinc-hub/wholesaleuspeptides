@@ -27,7 +27,10 @@ export const CUSTOM_PRODUCTION_MIN_QTY = 100;
 const STANDARD_PEPTIDE_CATEGORIES = ["Peptides", "GLP", "Blends", "Bio Regulators"];
 export const isStandardPeptideCategory = c => STANDARD_PEPTIDE_CATEGORIES.includes(c);
 
-// Catalog minimum is 5 units. 5-9 units: Tier 1 (R1) +15%. 10+: no surcharge.
+// Catalog minimum is 5 units, so the old 3–4 unit +20% band is not offered.
+// 5–9 units stay Tier 1 (R1) +15%, and 10+ stays unsurcharged — the same
+// multipliers main uses at every quantity of 5 or more. Do not replace
+// these with another discount formula.
 export function surchargeMultiplier(qty, category) {
   if (!isStandardPeptideCategory(category)) return 1;
   const q = qty || 0;
