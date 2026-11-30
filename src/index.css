@@ -353,6 +353,7 @@
 html, body {
   max-width: 100%;
   overflow-x: clip;
+  background: #F7F6F3;
 }
 
 /* ── NAV — mobile collapse ──────────────────────────────────────────────────── */
