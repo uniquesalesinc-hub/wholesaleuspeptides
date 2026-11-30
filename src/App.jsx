@@ -11,12 +11,17 @@ import AdminOrderDetailPage from "./pages/AdminOrderDetailPage.jsx";
 import { trackEvent } from "./lib/analytics";
 import { DEFAULT_MIN_QTY, CUSTOM_PRODUCTION_MIN_QTY, TIERS, resolveTier, unitPriceFor, fmt, hasPrice, NO_PRICE_LABEL } from "./lib/pricing";
 import { formErrorMessage, isEmail, submitWeb3Form, submitWeb3FormData, SALES_EMAIL, SALES_PHONE, SALES_PHONE_TEL, SUPPORT_EMAIL } from "./lib/web3forms";
+import { CATALOG_ROWS, SLUG_REDIRECTS } from "./data/catalogData.js";
+import { RESTORED_ROWS } from "./data/restoredCatalog.js";
+import { supabase } from "./lib/supabaseClient.js";
+import SignInGate from "./components/SignInGate.jsx";
+import ProductDetail from "./components/ProductDetail.jsx";
 
 const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 const PARTNER_ACCESS_KEY = "wsp_partner_access";
 
-const EMPTY_ORDER_CONTACT = { name: "", company: "", email: "", phone: "" };
+const EMPTY_ORDER_CONTACT = { name: "", company: "", email: "", phone: "", businessType: "", volume: "" };
 
 const cartInputStyle = {
   width: "100%",
@@ -35,28 +40,31 @@ const cartInputStyle = {
 // and submits it through the same Web3Forms endpoint the Consultation and
 // Quote flows already use. Throws on any non-success response so the caller
 // can keep the cart/contact info intact and surface a retryable error.
-async function submitOrderRequest(cart, total, units, contact) {
-  const orderItems = cart.map(({ p, variant, qty, tier }) => {
-    const unitPrice = unitPriceFor(variant, qty, p.c) || 0;
-    const lineTotal = unitPrice * qty;
-    return `${p.n} — ${variant.s} — Qty ${qty} — Tier ${tier} — ${fmt(unitPrice)}/unit — Line Total ${fmt(lineTotal)}`;
+async function submitOrderRequest(cart, pricedTotal, units, contact) {
+  const orderItems = cart.map(({ p, variant, qty }) => {
+    const unitPrice = unitPriceFor(variant, qty, p.c);
+    if (!hasPrice(unitPrice)) {
+      return `${p.n} — ${variant.s} — Qty ${qty} — Request pricing`;
+    }
+    return `${p.n} — ${variant.s} — Qty ${qty} — ${fmt(unitPrice)}/unit — Line total ${fmt(unitPrice * qty)}`;
   }).join("\n");
 
   return submitWeb3Form({
-    subject: "New Wholesale Order Submission",
-    from_name: "WholesaleUSPeptides.com — Wholesale Order",
+    subject: "New Wholesale Quote",
+    from_name: "WholesaleUSPeptides.com — Wholesale Quote",
     email: SUPPORT_EMAIL,
     replyto: contact.email,
-    request_type: "New Wholesale Order Submission",
+    request_type: "Wholesale quote",
     name: contact.name,
     company: contact.company,
+    business_type: contact.businessType || "Not provided",
+    estimated_volume: contact.volume || "Not provided",
     business_email: contact.email,
     phone: contact.phone || "Not provided",
     total_units: units,
     order_items: orderItems,
-    order_total: fmt(total),
-    payment_due: fmt(total),
-    payment_terms: "In-stock order — 100% due in full before fulfillment",
+    priced_subtotal: hasPrice(pricedTotal) ? fmt(pricedTotal) : "Request pricing",
+    payment_terms: "ACH or Zelle. Orders held until payment clears. Lines marked Request pricing are quoted before acceptance.",
   });
 }
 
@@ -71,13 +79,13 @@ const SITE_URL = "https://www.wholesaleuspeptides.com";
 const PAGES = {
   home: {
     path: "/", title: "Home",
-    seoTitle: "Wholesale Peptides | American Peptide Manufacturing & White Label Supplier",
-    description: "Wholesale peptide supplier offering bulk peptides, white label peptide manufacturing, and private label programs. American-made, batch-tested, and built for distributors, research organizations, and private-label brands.",
+    seoTitle: "Wholesale Research Compounds Made in the USA",
+    description: "Business-to-business wholesale supply of research compounds made in the USA. No imported finished product. Third-party COAs on tested batches. Minimum 5 units per SKU.",
   },
   catalog: {
     path: "/catalog", title: "Catalog",
     seoTitle: "Wholesale Peptides Catalog | Bulk Peptides & Tiered Pricing",
-    description: "Browse our full catalog of wholesale peptides and bulk peptide pricing tiers. Minimum 3 units per SKU. Domestic manufacturing, third-party tested, ready for research organizations and distributors.",
+    description: "Wholesale research-compound catalog for businesses, distributors, research organizations, and private-label brands. Minimum 5 units per SKU. Made in the USA, with third-party COAs on tested batches.",
   },
   wl: {
     path: "/white-label", title: "White Label",
@@ -160,6 +168,7 @@ function normalizePath(path) {
 
 function pageIdFromPath(path) {
   const normalized = normalizePath(path);
+  if (normalized.startsWith("/catalog/") || normalized.startsWith("/product/")) return "catalog";
   if (normalized === "/order" || normalized.startsWith("/order/")) return "orderStatus";
   if (normalized === "/admin/login") return "adminLogin";
   if (normalized === "/admin/orders") return "adminOrders";
@@ -246,7 +255,7 @@ function upsertCanonical(href) {
 // bar entirely (still reachable via "All" and search) — see CATEGORY_DISPLAY.
 // Every product stays in its natural category — availability is handled at
 // the variant level (see fulfillmentStatus below), not by a separate category.
-const CATS = ["All","Peptides","Bio Regulators","Sprays","Creams","Capsules"];
+const CATS = ["All","Single Peptides","LAP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies","Peptides","Bio Regulators","Creams"];
 
 // Maps each internal product-data category to the label customers see.
 // This is a display-only mapping — it never changes the underlying `c`
@@ -264,7 +273,7 @@ const CATEGORY_DISPLAY = {
 };
 
 function displayCategory(item) {
-  return (item && CATEGORY_DISPLAY[item.c]) || (item && item.c) || "";
+  return (item && item.displayCategory) || (item && CATEGORY_DISPLAY[item.c]) || (item && item.c) || "";
 }
 
 // Homepage quick-link filter values that don't correspond to a single
@@ -278,15 +287,13 @@ const CUSTOM_PRODUCTION_FILTER = "Custom Production";
 // (so pricing/data stay untouched) but also shown under these customer-
 // facing tabs. Recon Water stays out of Sprays/Creams/Capsules — it's not
 // added to those categories' lists below.
-const CROSS_LISTED_CATEGORIES = {
-  "Diluents": ["Peptides", "Bio Regulators"],
-};
+const CROSS_LISTED_CATEGORIES = {};
 
 // Shared by the catalog's own pill filter (plain CATS values, exact
 // match) and the homepage quick links (the two combined filters above).
 function matchesCatalogFilter(p, cat) {
   if (cat === "All") return true;
-  if (cat === SPRAYS_CREAMS_CAPSULES) return ["Sprays","Creams","Capsules"].includes(displayCategory(p));
+  if (cat === SPRAYS_CREAMS_CAPSULES) return ["Sprays","Topicals","Creams","Capsules"].includes(displayCategory(p));
   if (cat === CUSTOM_PRODUCTION_FILTER) return p.variants.some(v => v.stockStatus === "custom_production");
   if (displayCategory(p) === cat) return true;
   const crossListed = CROSS_LISTED_CATEGORIES[p.c];
@@ -355,157 +362,30 @@ const BADGE_STYLE = {
   unspecified:       { background:"rgba(201,168,76,0.1)", border:"1px solid "+C.gold,  color:C.navy },
 };
 
-const P = [
-  {id:1, c:"Peptides",      n:"BPC-157",         s:"5mg",  R1:26,  R2:24.5,R3:23,  T1:21,  T2:16.5,T3:15,  T4:13.5,T5:12,  stockStatus:"custom_production", customProductionAvailable:true, hot:1},
-  {id:2, c:"Peptides",      n:"BPC-157",         s:"10mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:22,  T3:17.5,T4:16,  T5:13,  stockStatus:"in_stock", hot:0},
-  {id:3, c:"Peptides",      n:"BPC-157",         s:"15mg", R1:49,  R2:45.5,R3:42,  T1:39,  T2:31.5,T3:27.5,T4:23.5,T5:18,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:4, c:"Peptides",      n:"BPC-157",         s:"20mg", R1:60,  R2:56,  R3:52,  T1:48,  T2:38.5,T3:32.5,T4:27,  T5:20,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:5, c:"Peptides",      n:"TB-500",          s:"5mg",  R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:22.5,T4:18,  T5:16,  stockStatus:"custom_production", customProductionAvailable:true, hot:1},
-  {id:6, c:"Peptides",      n:"TB-500",          s:"10mg", R1:45,  R2:40,  R3:35,  T1:37.5,T2:35.5,T3:32.5,T4:29,  T5:26,  stockStatus:"in_stock", hot:0},
-  {id:7, c:"Peptides",      n:"Ipamorelin",      s:"5mg",  R1:22.5,R2:21,  R3:19.5,T1:18,  T2:16.5,T3:15,  T4:13.5,T5:12,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:8, c:"Peptides",      n:"Ipamorelin",      s:"10mg", R1:30,  R2:28,  R3:26,  T1:24,  T2:22,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:9, c:"Peptides",      n:"AOD-9604",        s:"5mg",  R1:52.5,R2:49,  R3:45.5,T1:42,  T2:36,  T3:32.5,T4:27,  T5:24,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:10,c:"Peptides",      n:"AOD-9604",        s:"10mg", R1:50,  R2:48.5,R3:47,  T1:45.5,T2:44.5,T3:43,  T4:41.5,T5:40,  stockStatus:"in_stock", hot:0},
-  {id:11,c:"Peptides",      n:"CJC-1295 W DAC",  s:"5mg",  R1:71,  R2:66.5,R3:62,  T1:57,  T2:49.5,T3:42.5,T4:36,  T5:30,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:12,c:"Peptides",      n:"CJC-1295 W DAC",  s:"10mg", R1:112.5,R2:105,R3:97.5,T1:90, T2:80,  T3:70,  T4:61,  T5:52,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:13,c:"Peptides",      n:"CJC-1295",        s:"5mg",  R1:41,  R2:38.5,R3:36,  T1:33,  T2:27.5,T3:25,  T4:22.5,T5:18,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:14,c:"Peptides",      n:"CJC-1295",        s:"10mg", R1:67.5,R2:63,  R3:58.5,T1:54,  T2:47,  T3:40,  T4:34,  T5:28,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:15,c:"Peptides",      n:"Epithalon",       s:"10mg", R1:22.5,R2:21,  R3:19.5,T1:18,  T2:16.5,T3:15,  T4:13.5,T5:12,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:16,c:"Peptides",      n:"Epithalon",       s:"50mg", R1:62,  R2:58.5,R3:54.5,T1:51,  T2:47,  T3:43.5,T4:39.5,T5:36,  stockStatus:"in_stock", hot:0},
-  {id:17,c:"Peptides",      n:"GHK-Cu",          s:"50mg", R1:22.5,R2:21,  R3:19.5,T1:18,  T2:14,  T3:12.5,T4:11,  T5:10,  stockStatus:"custom_production", customProductionAvailable:true, hot:1},
-  {id:18,c:"Peptides",      n:"GHK-Cu",          s:"100mg",R1:30,  R2:27.5,R3:25.5,T1:23,  T2:21,  T3:18.5,T4:16.5,T5:14,  stockStatus:"in_stock", hot:0},
-  {id:19,c:"Peptides",      n:"Melanotan-II",    s:"10mg", R1:30,  R2:28,  R3:26,  T1:24,  T2:19,  T3:17.5,T4:16,  T5:12,  stockStatus:"in_stock", hot:0},
-  {id:20,c:"Peptides",      n:"FOXO4-DRI",       s:"10mg", R1:187.5,R2:175,R3:162.5,T1:150,T2:132,T3:115, T4:99,  T5:84,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:21,c:"Peptides",      n:"KPV",             s:"10mg", R1:30,  R2:28,  R3:26,  T1:24,  T2:19,  T3:17.5,T4:16,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:22,c:"Peptides",      n:"VIP",             s:"5mg",  R1:34,  R2:31.5,R3:29,  T1:27,  T2:22,  T3:20,  T4:16,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:23,c:"Peptides",      n:"VIP",             s:"10mg", R1:60,  R2:56,  R3:52,  T1:48,  T2:41,  T3:35,  T4:29,  T5:24,  stockStatus:"in_stock", hot:0},
-  {id:24,c:"Peptides",      n:"GHRP-2",          s:"5mg",  R1:22.5,R2:21,  R3:19.5,T1:18,  T2:16.5,T3:15,  T4:13.5,T5:12,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:97,c:"Peptides",      n:"GHRP-2",          s:"10mg", R1:30,  R2:28,  R3:26,  T1:24,  T2:19,  T3:17.5,T4:16,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:25,c:"Peptides",      n:"GHRP-6",          s:"5mg",  R1:22.5,R2:21,  R3:19.5,T1:18,  T2:16.5,T3:15,  T4:13.5,T5:12,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:98,c:"Peptides",      n:"GHRP-6",          s:"10mg", R1:30,  R2:28,  R3:26,  T1:24,  T2:19,  T3:17.5,T4:16,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:26,c:"Peptides",      n:"SNAP-8",          s:"10mg", R1:22.5,R2:21,  R3:19.5,T1:18,  T2:16.5,T3:15,  T4:13.5,T5:12,  stockStatus:"in_stock", hot:0},
-  {id:27,c:"Peptides",      n:"MOTS-C",          s:"10mg", R1:26,  R2:24.5,R3:23,  T1:21,  T2:19,  T3:17.5,T4:16,  T5:14,  stockStatus:"in_stock", hot:1},
-  {id:28,c:"Peptides",      n:"MOTS-C",          s:"20mg", R1:67.5,R2:63,  R3:58.5,T1:54,  T2:47,  T3:40,  T4:34,  T5:28,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:29,c:"Peptides",      n:"IGF-1 LR3",       s:"1mg",  R1:95,  R2:88,  R3:80.5,T1:73.5,T2:66.5,T3:59.5,T4:52,  T5:45,  stockStatus:"in_stock", hot:0},
-  {id:30,c:"Peptides",      n:"Dihexa",          s:"5mg",  R1:19,  R2:17.5,R3:16,  T1:15,  T2:14,  T3:12.5,T4:11,  T5:10,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:105,c:"Peptides",     n:"Dihexa",          s:"10mg", R1:26,  R2:24.5,R3:23,  T1:21,  T2:19,  T3:17.5,T4:16,  T5:12,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:31,c:"Peptides",      n:"Oxytocin",        s:"10mg", R1:30,  R2:28,  R3:26,  T1:24,  T2:19,  T3:17.5,T4:16,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:32,c:"Peptides",      n:"PT-141",          s:"10mg", R1:26,  R2:24.5,R3:23,  T1:21,  T2:19,  T3:17.5,T4:16,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:33,c:"Peptides",      n:"Thymosin Alpha-1",s:"10mg", R1:48,  R2:45,  R3:42.5,T1:39.5,T2:36.5,T3:33.5,T4:31,  T5:28,  stockStatus:"in_stock", hot:0},
-  {id:34,c:"Peptides",      n:"Gonadorelin",     s:"10mg", R1:41,  R2:38.5,R3:36,  T1:33,  T2:27.5,T3:22.5,T4:20,  T5:16,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:35,c:"Peptides",      n:"Semax",           s:"10mg", R1:26,  R2:24.5,R3:23,  T1:21,  T2:19,  T3:17.5,T4:16,  T5:12,  stockStatus:"in_stock", hot:0},
-  {id:106,c:"Peptides",     n:"Semax",           s:"30mg", R1:56,  R2:52.5,R3:49,  T1:45,  T2:38.5,T3:32.5,T4:29,  T5:24,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:36,c:"Peptides",      n:"Selank",          s:"10mg", R1:26,  R2:24.5,R3:23,  T1:21,  T2:19,  T3:17.5,T4:16,  T5:12,  stockStatus:"in_stock", hot:0},
-  {id:37,c:"Peptides",      n:"NAD+",            s:"500mg",R1:37.5,R2:35,  R3:32.5,T1:30,  T2:27.5,T3:25,  T4:22.5,T5:20,  stockStatus:"in_stock", hot:1},
-  {id:38,c:"Peptides",      n:"NAD+",            s:"1000mg",R1:67.5,R2:63, R3:58.5,T1:54,  T2:49.5,T3:45,  T4:40.5,T5:36,  stockStatus:"in_stock", hot:0},
-  {id:39,c:"Peptides",      n:"LL-37",           s:"5mg",  R1:56,  R2:52.5,R3:49,  T1:45,  T2:38.5,T3:32.5,T4:29,  T5:24,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:40,c:"Peptides",      n:"ARA-290",         s:"16mg", R1:49,  R2:45.5,R3:42,  T1:39,  T2:36,  T3:32.5,T4:29,  T5:26,  stockStatus:"in_stock", hot:0},
-  {id:41,c:"Peptides",      n:"SS-31",           s:"10mg", R1:34,  R2:31.5,R3:29,  T1:27,  T2:25,  T3:22.5,T4:20,  T5:18,  stockStatus:"in_stock", hot:0},
-  {id:107,c:"Peptides",     n:"SS-31",           s:"30mg", R1:105, R2:98,  R3:91,  T1:84,  T2:71.5,T3:65,  T4:56,  T5:48,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:104,c:"Peptides",     n:"SS-31",           s:"50mg", R1:135, R2:128.5,R3:121.5,T1:115,T2:108, T3:101.5,T4:94.5,T5:88, stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:42,c:"Peptides",      n:"HGH Frag 176-191",s:"5mg",  R1:56,  R2:52.5,R3:49,  T1:45,  T2:38.5,T3:32.5,T4:29,  T5:24,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:113,c:"Peptides",     n:"P-21",            s:"5mg",  R1:90,  R2:84,  R3:78,  T1:72,  T2:63,  T3:55,  T4:47,  T5:42,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:114,c:"Peptides",     n:"Cagrilintide",    s:"5mg",  R1:52.5,R2:49,  R3:45.5,T1:42,  T2:36,  T3:30,  T4:25,  T5:20,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:115,c:"Peptides",     n:"Cagrilintide",    s:"10mg", R1:90,  R2:84,  R3:78,  T1:72,  T2:63,  T3:55,  T4:47,  T5:40,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:116,c:"Peptides",     n:"DSIP",            s:"5mg",  R1:24,  R2:22.5,R3:21,  T1:19.5,T2:18.5,T3:17,  T4:15.5,T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:117,c:"Peptides",     n:"Kisspeptin-10",   s:"10mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:22.5,T4:18,  T5:16,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:118,c:"Peptides",     n:"Semax Acetyl",    s:"30mg", R1:64,  R2:59.5,R3:55,  T1:51,  T2:44,  T3:37.5,T4:34,  T5:28,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:119,c:"Peptides",     n:"Selank Acetyl",   s:"10mg", R1:34,  R2:31.5,R3:29,  T1:27,  T2:25,  T3:22.5,T4:20,  T5:16,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:43,c:"GLP",           n:"WP-1(S)",              s:"5mg",  R1:45,  R2:43,  R3:40.5,T1:38.5,T2:36.5,T3:34.5,T4:32,  T5:30,  stockStatus:"in_stock", hot:1},
-  {id:44,c:"GLP",           n:"WP-1(S)",              s:"10mg", R1:55,  R2:53,  R3:50.5,T1:48.5,T2:46.5,T3:44.5,T4:42,  T5:40,  stockStatus:"in_stock", hot:1},
-  {id:45,c:"GLP",           n:"WP-1(S)",              s:"15mg", R1:75,  R2:72,  R3:69.5,T1:66.5,T2:63.5,T3:60.5,T4:58,  T5:55,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:46,c:"GLP",           n:"WP-1(S)",              s:"20mg", R1:90,  R2:86.5,R3:83,  T1:79.5,T2:75.5,T3:72,  T4:68.5,T5:65,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:47,c:"GLP",           n:"WP-2(T)",              s:"10mg", R1:48,  R2:46.5,R3:44.5,T1:43,  T2:41,  T3:39.5,T4:37.5,T5:36,  stockStatus:"custom_production", customProductionAvailable:true, hot:1},
-  {id:48,c:"GLP",           n:"WP-2(T)",              s:"15mg", R1:58,  R2:56,  R3:54.5,T1:52.5,T2:50.5,T3:48.5,T4:47,  T5:45,  stockStatus:"in_stock", hot:0},
-  {id:49,c:"GLP",           n:"WP-2(T)",              s:"20mg", R1:74,  R2:70.5,R3:67.5,T1:64,  T2:61,  T3:57.5,T4:54.5,T5:51,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:50,c:"GLP",           n:"WP-2(T)",              s:"30mg", R1:80,  R2:78.5,R3:76.5,T1:75,  T2:73,  T3:71.5,T4:69.5,T5:68,  stockStatus:"in_stock", hot:0},
-  {id:51,c:"GLP",           n:"WP-2(T)",              s:"40mg", R1:90,  R2:88.5,R3:86.5,T1:85,  T2:83,  T3:81.5,T4:79.5,T5:78,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:52,c:"GLP",           n:"WP-3(R)",              s:"10mg", R1:55,  R2:53,  R3:50.5,T1:48.5,T2:46.5,T3:44.5,T4:42,  T5:40,  stockStatus:"in_stock", hot:0},
-  {id:53,c:"GLP",           n:"WP-3(R)",              s:"20mg", R1:90,  R2:88,  R3:85.5,T1:83.5,T2:81.5,T3:79.5,T4:77,  T5:75,  stockStatus:"in_stock", hot:0},
-  {id:54,c:"GLP",           n:"WP-3(R)",              s:"30mg", R1:120, R2:115.5,R3:111.5,T1:107,T2:103,T3:98.5,T4:94.5,T5:90,  stockStatus:"in_stock", hot:0},
-  {id:108,c:"GLP",          n:"WP-3(R)",              s:"40mg", R1:120, R2:112,  R3:104,  T1:96, T2:82.5,T3:70, T4:61,  T5:50,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:55,c:"GLP",           n:"Tesamorelin",     s:"5mg",  R1:37.5,R2:35,  R3:32.5,T1:30,  T2:27.5,T3:22.5,T4:18,  T5:16,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:56,c:"GLP",           n:"Tesamorelin",     s:"10mg", R1:60,  R2:56,  R3:52,  T1:48,  T2:44,  T3:40,  T4:36,  T5:32,  stockStatus:"in_stock", hot:0},
-  {id:57,c:"GLP",           n:"Tesamorelin",     s:"20mg", R1:135, R2:126, R3:117, T1:108, T2:93.5,T3:85,  T4:72,  T5:64,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:58,c:"GLP",           n:"Sermorelin",      s:"5mg",  R1:34,  R2:31.5,R3:29,  T1:27,  T2:22,  T3:17.5,T4:16,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:59,c:"GLP",           n:"Sermorelin",      s:"10mg", R1:54,  R2:50.5,R3:47,  T1:43.5,T2:40,  T3:36.5,T4:33,  T5:29.5,stockStatus:"in_stock", hot:0},
-  {id:60,c:"Bio Regulators",n:"Pinealon",        s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:61,c:"Bio Regulators",n:"Ovagen",          s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:62,c:"Bio Regulators",n:"Chonluten",       s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:63,c:"Bio Regulators",n:"Thymalin",        s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:64,c:"Bio Regulators",n:"Cardiogen",       s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:65,c:"Bio Regulators",n:"Vesugen",         s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:66,c:"Bio Regulators",n:"Testagen",        s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:67,c:"Bio Regulators",n:"Vilon",           s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:68,c:"Bio Regulators",n:"Crystagen",       s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:69,c:"Bio Regulators",n:"Bronchogen",      s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"in_stock", hot:0},
-  {id:121,c:"Bio Regulators",n:"Prostamax",      s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:122,c:"Bio Regulators",n:"Cortagen",       s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:123,c:"Bio Regulators",n:"Cartalax",       s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:124,c:"Bio Regulators",n:"Pancragen",      s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:125,c:"Bio Regulators",n:"Vesilute",       s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:126,c:"Bio Regulators",n:"Livagen",        s:"20mg", R1:37.5,R2:35,  R3:32.5,T1:30,  T2:25,  T3:20,  T4:18,  T5:14,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:70,c:"Blends",        n:"BPC-TB Blend",    s:"5/5mg",R1:30,  R2:30,  R3:30,  T1:30,  T2:28,  T3:28,  T4:26,  T5:24,  stockStatus:"custom_production", customProductionAvailable:true, hot:1},
-  {id:71,c:"Blends",        n:"BPC-TB Blend",    s:"10/10mg",R1:34,R2:34,  R3:34,  T1:34,  T2:34,  T3:34,  T4:34,  T5:34,  stockStatus:"in_stock", hot:0},
-  {id:99,c:"Blends",        n:"BPC-TB Blend",    s:"20/20mg",R1:68,R2:68,  R3:68,  T1:68,  T2:68,  T3:68,  T4:68,  T5:68,  stockStatus:"in_stock", hot:0},
-  {id:72,c:"Blends",        n:"Ipa/CJC Blend",   s:"5/5mg",R1:26,  R2:26,  R3:26,  T1:26,  T2:24,  T3:22,  T4:22,  T5:20,  stockStatus:"in_stock", hot:1},
-  {id:112,c:"Blends",       n:"Ipa/CJC Blend",   s:"10/10mg",R1:54,R2:50,  R3:45.5,T1:41.5,T2:37.5,T3:33.5,T4:29,  T5:25,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:73,c:"Blends",        n:"GLOW Blend",      s:"50/10/10mg",R1:34,R2:34,R3:34,T1:34,  T2:32,  T3:32,  T4:30,  T5:30,  stockStatus:"in_stock", hot:0},
-  {id:111,c:"Blends",       n:"GLOW Blend",      s:"100/20/20mg",R1:72,R2:70,R3:68,T1:66,  T2:64,  T3:62,  T4:60,  T5:58,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:74,c:"Blends",        n:"KLOW Blend",      s:"50/10mg",R1:42,R2:42,  R3:42,  T1:42,  T2:40,  T3:38,  T4:38,  T5:38,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:109,c:"Blends",       n:"KLOW Blend",      s:"80mg",R1:42,  R2:42,  R3:42,  T1:42,  T2:42,  T3:42,  T4:42,  T5:42,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:110,c:"Blends",       n:"KLOW Blend",      s:"100/20mg",R1:80,R2:80,  R3:80,  T1:80,  T2:78,  T3:74,  T4:74,  T5:72,  stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:75,c:"Blends",        n:"Semax/Selank",    s:"30/10mg",R1:36,R2:36,  R3:36,  T1:36,  T2:34,  T3:34,  T4:32,  T5:32,  stockStatus:"in_stock", hot:0},
-  {id:76,c:"Blends",        n:"AOD/Tesa Blend",  s:"5/5mg", R1:44, R2:44,  R3:44,  T1:44,  T2:42,  T3:40,  T4:40,  T5:40,  stockStatus:"in_stock", hot:0},
-  {id:120,c:"Blends",       n:"Tesamorelin/Ipamorelin Blend", s:"10/5mg", R1:50, R2:50, R3:50, T1:50, T2:46, T3:42, T4:40, T5:38, stockStatus:"custom_production", customProductionAvailable:true, hot:0},
-  {id:77, c:"Sprays",   n:"BPC-157 Spray",        s:"30ml", R1:45,  R2:45,  R3:45,  T1:45,  T2:45,  T3:42.5,T4:42.5,T5:40,  stockStatus:"in_stock", hot:0},
-  {id:78, c:"Sprays",   n:"NAD+ Spray",           s:"30ml", R1:45,  R2:45,  R3:45,  T1:45,  T2:45,  T3:42.5,T4:42.5,T5:40,  stockStatus:"in_stock", hot:1},
-  {id:79, c:"Sprays",   n:"Semax Spray",          s:"30ml", R1:43,  R2:43,  R3:43,  T1:43,  T2:43,  T3:40.5,T4:40.5,T5:38,  stockStatus:"in_stock", hot:0},
-  {id:80, c:"Sprays",   n:"Selank Spray",         s:"30ml", R1:43,  R2:43,  R3:43,  T1:43,  T2:43,  T3:40.5,T4:40.5,T5:38,  stockStatus:"in_stock", hot:0},
-  {id:81, c:"Sprays",   n:"PT-141 Spray",         s:"30ml", R1:45,  R2:45,  R3:45,  T1:45,  T2:45,  T3:42.5,T4:42.5,T5:40,  stockStatus:"in_stock", hot:0},
-  {id:82, c:"Sprays",   n:"TB500 Spray",          s:"30ml", R1:45,  R2:45,  R3:45,  T1:45,  T2:45,  T3:42.5,T4:42.5,T5:40,  stockStatus:"in_stock", hot:0},
-  {id:100,c:"Sprays",   n:"Dihexa Spray",         s:"30ml", R1:45,  R2:45,  R3:45,  T1:45,  T2:45,  T3:42.5,T4:42.5,T5:40,  stockStatus:"in_stock", hot:0},
-  {id:101,c:"Sprays",   n:"MT-2 Spray",           s:"30ml", R1:45,  R2:45,  R3:45,  T1:45,  T2:45,  T3:42.5,T4:42.5,T5:40,  stockStatus:"in_stock", hot:0},
-  {id:102,c:"Sprays",   n:"PT141/Oxytocin Spray", s:"30ml", R1:53,  R2:53,  R3:53,  T1:53,  T2:53,  T3:50.5,T4:50.5,T5:48,  stockStatus:"in_stock", hot:0},
-  {id:103,c:"Sprays",   n:"Semax/Selank/Dihexa",  s:"30ml", R1:53,  R2:53,  R3:53,  T1:53,  T2:53,  T3:50.5,T4:50.5,T5:48,  stockStatus:"in_stock", hot:0},
-  {id:127,c:"Sprays",   n:"Adamax Spray",         s:"10mg", R1:58,  R2:58,  R3:58,  T1:58,  T2:58,  T3:55.5,T4:55.5,T5:53,  stockStatus:"in_stock", hot:0},
-  {id:128,c:"Sprays",   n:"Adamax Spray",         s:"40mg", R1:105, R2:105, R3:105, T1:105, T2:105, T3:102.5,T4:102.5,T5:100, stockStatus:"in_stock", hot:0},
-  {id:83, c:"Topicals", n:"Repair Cream",         s:"50ml", R1:75,  R2:75,  R3:75,  T1:75,  T2:75,  T3:72.5,T4:72.5,T5:70,  stockStatus:"in_stock", hot:1},
-  {id:84, c:"Topicals", n:"Smooth Cream",         s:"50ml", R1:78,  R2:78,  R3:78,  T1:78,  T2:78,  T3:75.5,T4:75.5,T5:73,  stockStatus:"in_stock", hot:0},
-  {id:85, c:"Topicals", n:"Tan Cream",            s:"50ml", R1:68,  R2:68,  R3:68,  T1:68,  T2:68,  T3:65.5,T4:65.5,T5:63,  stockStatus:"in_stock", hot:0},
-  {id:86, c:"Diluents", n:"Recon Water",           s:"10mL",
-    CT1:14.99, CT2:12.99, CT3:10.99, CT4:9.99,
-    customTierRanges:[{id:"CT1",min:3,max:4},{id:"CT2",min:5,max:9},{id:"CT3",min:10,max:19},{id:"CT4",min:20,max:null}],
-    exemptFromLargeVolumeReview:true,
-    stockStatus:"in_stock", hot:0},
-  {id:87, c:"Capsules", n:"5 Amino 1MQ",          s:"60 ct",R1:80,  R2:80,  R3:78,  T1:76,  T2:74,  T3:72,  T4:70,  T5:68,  stockStatus:"in_stock", hot:0},
-  {id:88, c:"Capsules", n:"BPC-157",              s:"60 ct",R1:70,  R2:70,  R3:70,  T1:65,  T2:65,  T3:65,  T4:65,  T5:65,  stockStatus:"in_stock", hot:0},
-  {id:89, c:"Capsules", n:"Dihexa",               s:"60 ct",R1:70,  R2:70,  R3:70,  T1:65,  T2:65,  T3:65,  T4:65,  T5:65,  stockStatus:"in_stock", hot:0},
-  {id:90, c:"Capsules", n:"GHK-Cu",               s:"60 ct",R1:70,  R2:70,  R3:70,  T1:65,  T2:65,  T3:65,  T4:65,  T5:65,  stockStatus:"in_stock", hot:0},
-  {id:91, c:"Capsules", n:"GLP-1",                s:"60 ct",R1:130, R2:130, R3:128, T1:126, T2:124, T3:122, T4:120, T5:118, hot:0},
-  {id:92, c:"Capsules", n:"GLP-2",                s:"60 ct",R1:90,  R2:90,  R3:88,  T1:86,  T2:84,  T3:82,  T4:80,  T5:78,  hot:0},
-  {id:93, c:"Capsules", n:"Gut Restore",          s:"60 ct",R1:80,  R2:80,  R3:78,  T1:76,  T2:74,  T3:72,  T4:70,  T5:68,  stockStatus:"in_stock", hot:0},
-  {id:94, c:"Capsules", n:"Repair & Fix",         s:"60 ct",R1:85,  R2:85,  R3:83,  T1:81,  T2:79,  T3:77,  T4:75,  T5:73,  stockStatus:"in_stock", hot:0},
-  {id:95, c:"Capsules", n:"SLU-PP-332",           s:"60 ct",R1:70,  R2:70,  R3:70,  T1:65,  T2:65,  T3:65,  T4:65,  T5:65,  stockStatus:"in_stock", hot:0},
-  {id:96, c:"Capsules", n:"TB-500",               s:"60 ct",R1:70,  R2:70,  R3:70,  T1:65,  T2:65,  T3:65,  T4:65,  T5:65,  stockStatus:"in_stock", hot:0},
-];
-
+const P = CATALOG_ROWS.concat(RESTORED_ROWS);
 function groupProducts(flat) {
   const map = new Map();
   for (const item of flat) {
-    const key = item.n + "|||" + item.c;
+    // Restored main-only SKUs stay on their own card even when a supplier
+    // listing shares the name, so that listing's category and sizes stay put.
+    const key = item.n + "|||" + item.c + (item.restored ? "|||restored" : "");
     if (!map.has(key)) {
       map.set(key, {
-        id: item.n.toLowerCase().replace(/[^a-z0-9]+/g,"-") + "-" + item.c.toLowerCase().replace(/[^a-z0-9]+/g,"-"),
+        id: item.slug || (item.n.toLowerCase().replace(/[^a-z0-9]+/g,"-") + "-" + item.c.toLowerCase().replace(/[^a-z0-9]+/g,"-")),
+        slug: item.slug,
         c: item.c,
         n: item.n,
         hot: item.hot,
+        displayCategory: item.displayCategory,
+        description: item.description || "",
+        contents: item.contents || "",
+        restored: !!item.restored,
         variants: [],
       });
     }
     const grp = map.get(key);
     if (item.hot === 1) grp.hot = 1;
-    grp.variants.push({ id: item.id, s: item.s, R1:item.R1, R2:item.R2, R3:item.R3, T1:item.T1, T2:item.T2, T3:item.T3, T4:item.T4, T5:item.T5, CT1:item.CT1, CT2:item.CT2, CT3:item.CT3, CT4:item.CT4, customTierRanges: item.customTierRanges, exemptFromLargeVolumeReview: item.exemptFromLargeVolumeReview, stockStatus: item.stockStatus, customProductionAvailable: item.customProductionAvailable });
+    grp.variants.push({ id: item.id, s: item.s, R1:item.R1, R2:item.R2, R3:item.R3, T1:item.T1, T2:item.T2, T3:item.T3, T4:item.T4, T5:item.T5, CT1:item.CT1, CT2:item.CT2, CT3:item.CT3, CT4:item.CT4, customTierRanges: item.customTierRanges, exemptFromLargeVolumeReview: item.exemptFromLargeVolumeReview, stockStatus: item.stockStatus, customProductionAvailable: item.customProductionAvailable, contents: item.contents, restored: !!item.restored });
   }
   return Array.from(map.values());
 }
@@ -543,22 +423,22 @@ function Hero({ setPage, onRequestQuote }) {
         <div className="hero-copy">
           <div className="hero-kicker" style={{display:"inline-flex",alignItems:"flex-start",gap:10,marginBottom:22,padding:"8px 14px",border:"1px solid rgba(201,168,76,0.3)",background:"rgba(201,168,76,0.06)",maxWidth:"100%",boxSizing:"border-box"}}>
             <div style={{width:6,height:6,borderRadius:"50%",background:C.gold,flexShrink:0,marginTop:5}}/>
-            <span>Wholesale Manufacturing Platform — Minimum 3 Units Per SKU</span>
+            <span>Made in the USA — Minimum 5 units per SKU</span>
           </div>
           <div style={{width:56,height:3,background:C.gold,marginBottom:22}}/>
           <h1 style={{fontSize:44,fontWeight:800,color:C.white,lineHeight:1.16,marginBottom:18,letterSpacing:-1.2,fontFamily:"Georgia,serif",maxWidth:620}}>
-            American Peptide Manufacturing Built for<br/>
-            <span style={{color:C.gold}}>Scalable Private Label Growth.</span>
+            Research compounds made in the USA,<br/>
+            <span style={{color:C.gold}}>supplied wholesale to businesses.</span>
           </h1>
-          <p style={{fontSize:15,color:"rgba(255,255,255,0.55)",lineHeight:1.9,maxWidth:540,marginBottom:18,fontWeight:300}}>
-            WholesaleUSPeptides.com provides batch-verified peptide manufacturing, white-label packaging, and fulfillment solutions for research organizations, wellness brands, and qualified distributors.
+          <p style={{fontSize:15,color:"rgba(255,255,255,0.78)",lineHeight:1.9,maxWidth:540,marginBottom:18,fontWeight:300}}>
+            Made in the USA. No imported finished product. Third-party COAs on tested batches. Wholesale supply for businesses, distributors, research organizations, private-label brands, and resellers.
           </p>
-          <p style={{fontSize:11,color:C.gold,letterSpacing:1,lineHeight:1.7,maxWidth:540,marginBottom:32,fontWeight:600,textTransform:"uppercase"}}>
-            Minimum Order: 3 Units Per SKU &nbsp;·&nbsp; Quotes On Request &nbsp;·&nbsp; Batch-Specific COAs Available
+          <p style={{fontSize:12,color:C.gold,letterSpacing:0.6,lineHeight:1.7,maxWidth:540,marginBottom:32,fontWeight:600,textTransform:"uppercase"}}>
+            Minimum order: 5 units per SKU &nbsp;·&nbsp; Wholesale quotes &nbsp;·&nbsp; Batch-specific COAs
           </p>
           <div style={{display:"flex",gap:12,marginBottom:40,flexWrap:"wrap"}}>
             <button onClick={onRequestQuote} style={{padding:"13px 30px",background:C.gold,border:"none",color:C.navy,fontSize:11,fontWeight:800,letterSpacing:2,textTransform:"uppercase",cursor:"pointer"}}>
-              Request a Quote
+              Request Wholesale Quote
             </button>
             <button onClick={()=>setPage("catalog")} style={{padding:"13px 28px",background:"transparent",border:"1px solid rgba(201,168,76,0.4)",color:C.gold,fontSize:11,fontWeight:700,letterSpacing:2,textTransform:"uppercase",cursor:"pointer"}}>
               View Product Catalog
@@ -569,7 +449,7 @@ function Hero({ setPage, onRequestQuote }) {
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:0,borderTop:"1px solid rgba(201,168,76,0.15)",paddingTop:26}} className="hero-trust-row">
             {[
-              "Made in USA",
+              "Made in the USA",
               "Third-Party Tested",
               "Batch Traceable",
               "White Label Ready",
@@ -702,7 +582,7 @@ function nextVolumeBreak(variant, qty, cat) {
 }
 
 // ── PRODUCT CARD ──────────────────────────────────────────────────────────────
-function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequestConsultation, onRequestAvailability }) {
+function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequestConsultation, onRequestAvailability, onOpenProduct }) {
   const [hov, setHov] = useState(false);
   const [varIdx, setVarIdx] = useState(() => {
     const idx = p.variants.findIndex(v => fulfillmentStatus(v) === "in_stock");
@@ -726,7 +606,8 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
       </div>
       <div style={{padding:"22px 20px 26px",flex:1,display:"flex",flexDirection:"column"}}>
         <div style={{fontSize:8,letterSpacing:2.5,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:10}}>{displayCategory(p)}</div>
-        <div style={{fontSize:16,fontWeight:700,color:C.navy,marginBottom:14,fontFamily:"Georgia,serif",lineHeight:1.3}}>{p.n}</div>
+        <button type="button" onClick={() => onOpenProduct && onOpenProduct(p.slug)} style={{background:"none",border:"none",padding:0,textAlign:"left",cursor:"pointer",fontSize:18,fontWeight:700,color:C.navy,marginBottom:8,fontFamily:"Georgia,serif",lineHeight:1.3}}>{p.n}</button>
+        {p.contents && <div style={{fontSize:13,color:C.stone,lineHeight:1.5,marginBottom:12}}>{p.contents}</div>}
         {p.variants.length > 1 && (
           <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:14}}>
             {p.variants.map((v,i)=>{
@@ -745,8 +626,8 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
                 <button key={v.id} onClick={()=>setVarIdx(i)} className="btn-polish"
                   style={{padding:"3px 9px 4px",fontSize:10,fontWeight:600,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:1,border:"1px solid "+(selected?(isInStock?C.navy:C.gold):C.mist),background:selected&&isInStock?C.navy:"transparent",color:selected&&isInStock?C.white:C.stone,transition:"all 0.15s"}}>
                   <span>{v.s}</span>
-                  <span style={{fontSize:6.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:selected&&isInStock?"rgba(255,255,255,0.65)":(isInStock?C.green:C.gold)}}>
-                    {vStatus === "in_stock" ? "In Stock" : vStatus === "unspecified" ? "Confirm" : vStatus === "unavailable" ? "Unavailable" : "Custom"}
+                  <span style={{fontSize:6.5,fontWeight:700,letterSpacing:0.6,textTransform:(v.restored && vStatus === "custom_production") ? "none" : "uppercase",color:selected&&isInStock?"rgba(255,255,255,0.65)":(isInStock?C.green:C.gold)}}>
+                    {vStatus === "in_stock" ? "In Stock" : vStatus === "unspecified" ? "Confirm" : vStatus === "unavailable" ? "Unavailable" : (v.restored ? "Custom Production" : "Custom")}
                   </span>
                 </button>
               );
@@ -757,7 +638,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
           <div style={{fontSize:11,color:C.stone,marginBottom:14}}>{variant.s}</div>
         )}
         <div style={{marginBottom:14}}>
-          <span style={{display:"inline-block",padding:"3px 9px",fontSize:8,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",...BADGE_STYLE[fState]}}>{meta.badge}</span>
+          <span style={{display:"inline-block",padding:"3px 9px",fontSize:8,fontWeight:700,letterSpacing:1.5,textTransform:(variant.restored && fState === "custom_production") ? "none" : "uppercase",...BADGE_STYLE[fState]}}>{meta.badge}</span>
         </div>
         {showPricing && (partnerUnlocked ? (
           <div style={{marginBottom:14}}>
@@ -792,7 +673,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
         ))}
         {fState === "custom_production" ? (
           <div style={{background:C.navy,border:"1px solid "+C.gold,padding:"14px",marginBottom:16}}>
-            <div style={{fontSize:8,letterSpacing:1.5,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:6}}>Custom Production</div>
+            <div style={{fontSize:8,letterSpacing:1.5,color:C.gold,textTransform:variant.restored?"none":"uppercase",fontWeight:700,marginBottom:6}}>Custom Production</div>
             <div style={{fontSize:14,fontWeight:800,color:C.white,marginBottom:8}}>100 Unit Minimum</div>
             <p style={{fontSize:10,color:"rgba(255,255,255,0.55)",lineHeight:1.6,marginBottom:10}}>{meta.message}</p>
             <div style={{display:"flex",flexDirection:"column",gap:5}}>
@@ -860,11 +741,11 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
         </div>
         <div style={{background:C.off,border:"1px solid "+C.mist,padding:"10px 12px",marginBottom:12}}>
           <div style={{fontSize:9,fontWeight:700,color:C.navy,textTransform:"uppercase",letterSpacing:1.5,marginBottom:5}}>Qualified Business Buyers Only</div>
-          <div style={{fontSize:9.5,color:C.stone,lineHeight:1.6}}>Supplied to wellness brands, research organizations, distribution partners, and private label brands.</div>
+          <div style={{fontSize:12,color:C.stone,lineHeight:1.6}}>Supplied wholesale to businesses, distributors, research organizations, private-label brands, and resellers.</div>
         </div>
         {fState === "in_stock" && (
           <button onClick={()=>onAdd(p,variant,qty,t)} className="btn-polish" style={{padding:"9px 0",background:hov?C.navy:"transparent",border:"1px solid "+C.navy,color:hov?C.white:C.navy,fontSize:10,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",cursor:"pointer",transition:"all 0.25s ease"}}>
-            Add to Order
+            Add to quote
           </button>
         )}
         {fState === "large_volume" && (
@@ -883,8 +764,8 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
           </button>
         )}
         {fState === "unspecified" && (
-          <button onClick={()=>onRequestAvailability && onRequestAvailability(p, variant)} className="btn-polish" style={{padding:"9px 0",background:C.navy,border:"1px solid "+C.navy,color:C.gold,fontSize:10,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",cursor:"pointer"}}>
-            {meta.cta}
+          <button onClick={()=>onAdd(p,variant,qty,t)} className="btn-polish" style={{padding:"9px 0",background:C.navy,border:"1px solid "+C.navy,color:C.gold,fontSize:10,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",cursor:"pointer"}}>
+            Add to quote
           </button>
         )}
       </div>
@@ -893,7 +774,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
 }
 
 // ── CATALOG PAGE ──────────────────────────────────────────────────────────────
-function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialCategory, onRequestConsultation, onRequestAvailability }) {
+function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialCategory, onRequestConsultation, onRequestAvailability, onOpenProduct }) {
   const [cat, setCat] = useState(initialCategory || "All");
   // initialCategory only seeds state on mount, which is all the homepage
   // quick-link cards ever needed (they only reach this page from "home",
@@ -920,7 +801,7 @@ function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialC
         <div style={{maxWidth:1280,margin:"0 auto"}}>
           <div style={{fontSize:9,letterSpacing:4,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:10}}>Wholesale Catalog</div>
           <h1 style={{fontSize:32,fontWeight:800,lineHeight:1.18,color:C.white,fontFamily:"Georgia,serif",marginBottom:8}}>Research Compound Catalog</h1>
-          <p style={{fontSize:11,color:"rgba(255,255,255,0.4)",lineHeight:1.7}}>American Manufacturing — Independent Testing Per Lot — Minimum 3 Units Per SKU</p>
+          <p style={{fontSize:13,color:"rgba(255,255,255,0.78)",lineHeight:1.7}}>Made in the USA. No imported finished product. Minimum 5 units per SKU.</p>
         </div>
       </div>
       <div style={{maxWidth:1400,margin:"0 auto",padding:"24px 40px 72px"}}>
@@ -938,7 +819,7 @@ function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialC
         </div>
         <div style={{fontSize:10,color:C.stone,marginBottom:16}}>{rows.length} compounds — enter quantity, pricing is calculated automatically</div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:1,background:C.mist}}>
-          {rows.map(p=><ProdCard key={p.id} p={p} onAdd={add} onOpenCart={openCart} partnerUnlocked={partnerUnlocked} onUnlockClick={onUnlockClick} onRequestConsultation={onRequestConsultation} onRequestAvailability={onRequestAvailability}/>)}
+          {rows.map(p=><ProdCard key={p.id} p={p} onAdd={add} onOpenCart={openCart} partnerUnlocked={partnerUnlocked} onUnlockClick={onUnlockClick} onRequestConsultation={onRequestConsultation} onRequestAvailability={onRequestAvailability} onOpenProduct={onOpenProduct}/>)}
         </div>
       </div>
     </div>
@@ -1054,7 +935,7 @@ function StatsStrip() {
     obs.observe(el);
     return () => obs.disconnect();
   }, []);
-  const stats = ["10 Unit Minimums","126+ Product Configurations","Quotes On Request","Batch Traceability"];
+  const stats = ["5-Unit Minimum","Made in the USA","Quotes On Request","Batch Traceability"];
   return (
     <div ref={ref} style={{background:C.navy,padding:"64px 40px"}}>
       <div style={{maxWidth:1400,margin:"0 auto",display:"grid",gridTemplateColumns:"repeat(4,1fr)"}} className="stats-strip-grid">
@@ -1171,11 +1052,11 @@ function Footer({ setPage }) {
         </div>
         <div style={{display:"flex",gap:8,alignItems:"flex-start",maxWidth:700,marginBottom:28}}>
           <div style={{color:C.gold,fontSize:9,marginTop:3,flexShrink:0,lineHeight:1}}>◆</div>
-          <div style={{fontSize:10,color:"rgba(255,255,255,0.8)",lineHeight:1.8}}>WholesaleUSPeptides supports wellness brands, distribution partners, research organizations, and private-label brands. All orders are subject to internal review prior to fulfillment. Product availability, inventory, and compliance requirements are verified before processing.</div>
+          <div style={{fontSize:13,color:"rgba(255,255,255,0.82)",lineHeight:1.7}}>Wholesale supply for businesses, distributors, research organizations, private-label brands, and resellers. Made in the USA. No imported finished product. Orders are reviewed before fulfillment.</div>
         </div>
         <div style={{borderTop:"1px solid rgba(255,255,255,0.06)",paddingTop:18}}>
           <div style={{fontSize:12,color:"rgba(255,255,255,0.78)",lineHeight:1.7,marginBottom:9}}>
-            All products are Research Use Only (RUO). Not approved by the U.S. FDA. Not for human or veterinary use. Purchasers must be qualified wholesale professionals aged 18+ and are responsible for regulatory compliance in their jurisdiction.
+            All products are for laboratory research use only. Not for human or veterinary use. Not a drug, cosmetic, food, or supplement, and not evaluated or approved by the FDA. Business purchasers must be 21 or older.
           </div>
           <div style={{fontSize:10,color:"rgba(255,255,255,0.3)",letterSpacing:0.3}}>© 2026 WholesaleUSPeptides.com</div>
         </div>
@@ -1235,10 +1116,10 @@ function CategoryQuickLinkCard({ label, desc, cta, onClick }) {
 
 function HomeSections({ setPage, goToCatalogCategory }) {
   const cats = [
-    {label:"Peptides",                     desc:"BPC-157, TB-500, CJC-1295, Ipamorelin, GLP research compounds", cta:"Shop Peptides", filter:"Peptides"},
-    {label:"Bio Regulators",               desc:"Pinealon, Thymalin, Vesugen, Cardiogen, and the full bio regulator line", cta:"Shop Bio Regulators", filter:"Bio Regulators"},
-    {label:"Sprays, Creams & Capsules",    desc:"Nasal sprays, topical creams, and oral capsules — ready to ship", cta:"Shop Sprays, Creams & Capsules", filter:SPRAYS_CREAMS_CAPSULES},
-    {label:"Custom Production",            desc:"Compounds available via 100-unit custom production runs", cta:"View Custom Production", filter:CUSTOM_PRODUCTION_FILTER},
+    {label:"Single Peptides",              desc:"Lyophilized research vials. Select the listed strength.", cta:"View peptides", filter:"Single Peptides"},
+    {label:"Bioregulators",                desc:"Short-chain bioregulators supplied as lyophilized powder.", cta:"View bioregulators", filter:"Bioregulators"},
+    {label:"Sprays, Topicals & Capsules",  desc:"Sprays, topicals, and capsules with the contained amounts listed on each product.", cta:"View formats", filter:SPRAYS_CREAMS_CAPSULES},
+    {label:"LAP Research",                 desc:"LAP-1 (S), LAP-2 (T), LAP-3 (R), and Cagrilintide.", cta:"View LAP research", filter:"LAP Research"},
   ];
   const featured = [
     {n:"WP-1(S)", s:"5mg – 20mg", c:"GLP"},
@@ -1302,7 +1183,7 @@ function HomeSections({ setPage, goToCatalogCategory }) {
                   <div style={{fontSize:14,fontWeight:700,color:C.navy,marginBottom:3,fontFamily:"Georgia,serif"}}>{item.n}</div>
                   <div style={{fontSize:11,color:C.stone,marginBottom:12}}>{item.s}</div>
                   <div style={{display:"flex",flexDirection:"column",gap:5,marginBottom:14}}>
-                    {["Minimum Order: 3 Units","White Label Available","COA Available"].map(f=>(
+                    {["Minimum order: 5 units","Made in the USA","COA on tested batches"].map(f=>(
                       <div key={f} style={{display:"flex",gap:7,alignItems:"center"}}>
                         <div style={{width:4,height:4,borderRadius:"50%",background:C.green,flexShrink:0}}/>
                         <div style={{fontSize:10,color:C.stone}}>{f}</div>
@@ -2053,7 +1934,7 @@ function TermsOfServicePage() {
       updated={LEGAL_UPDATED}
       intro="These Terms of Service govern access to and use of the WholesaleUSPeptides.com wholesale manufacturing platform. By accessing the platform, you agree to the terms below."
       sections={[
-        {t:"Qualified Business Purchasers Only", b:"This platform is restricted to licensed wholesale buyers, distributors, research organizations, and private-label brands aged 18 and over. It is not intended for individual consumers. A minimum order of 3 units per SKU is enforced on all orders."},
+        {t:"Qualified Business Purchasers Only", b:"This platform is for wholesale buyers, distributors, research organizations, private-label brands, and resellers aged 21 and over. It is not a retail storefront. A minimum order of 5 units per SKU applies."},
         {t:"No Guarantee of Product Availability", b:"Product inventory, SKUs, and formulations are subject to change without notice. Submitting a quote request, partner access form, or white-label application does not guarantee product availability or order fulfillment. All orders are subject to internal review prior to acceptance."},
         {t:"Pricing Subject to Change", b:"All pricing tiers displayed on this platform are subject to change without notice. Quoted pricing is valid for a limited period and is subject to confirmation at the time an order is placed."},
         {t:"Manufacturing Timelines May Vary", b:"Quote turnaround and manufacturing lead times referenced on this platform are estimates only. Actual production and fulfillment timelines may vary based on order volume, custom formulation requirements, white-label specifications, and supply conditions."},
@@ -2141,7 +2022,10 @@ function Gate({ ok }) {
 
 // ── CART DRAWER ───────────────────────────────────────────────────────────────
 function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
-  const total = cart.reduce((s,i) => s + (unitPriceFor(i.variant,i.qty,i.p.c)||0)*i.qty, 0);
+  const linePrice = (item) => unitPriceFor(item.variant, item.qty, item.p.c);
+  const pricedLines = cart.filter((item) => hasPrice(linePrice(item)));
+  const quoteLines = cart.filter((item) => !hasPrice(linePrice(item)));
+  const pricedTotal = pricedLines.reduce((sum, item) => sum + linePrice(item) * item.qty, 0);
   const units = cart.reduce((s,i) => s + i.qty, 0);
   const [contact, setContact] = useState(EMPTY_ORDER_CONTACT);
   const [submitting, setSubmitting] = useState(false);
@@ -2162,7 +2046,7 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
     setSubmitting(true);
     setSubmitError("");
     try {
-      await submitOrderRequest(cart, total, units, contact);
+      await submitOrderRequest(cart, pricedTotal, units, contact);
       setSent(true);
       trackEvent("quote_requested", { units, value: total });
     } catch (err) {
@@ -2176,13 +2060,9 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
 
   const upd = (pid, vid, qty) => {
     if (qty < DEFAULT_MIN_QTY) { setCart(p => p.filter(i => !(i.p.id===pid && i.variant.id===vid))); return; }
-    // Defense-in-depth: block +/- from ever pushing a line into a state
-    // (large-volume threshold, custom production) that requires consultation
-    // instead of standard checkout.
     const item = cart.find(i => i.p.id===pid && i.variant.id===vid);
-    if (item && !isPurchasable(item.variant, qty)) return;
-    // The tier/unit price must always be recomputed from the new quantity —
-    // never left at whatever tier applied when the line was first added.
+    const quoteOnly = item && !hasPrice(unitPriceFor(item.variant, qty, item.p.c));
+    if (item && !quoteOnly && !isPurchasable(item.variant, qty)) return;
     setCart(p => p.map(i => (i.p.id===pid && i.variant.id===vid) ? {...i,qty,tier:resolveTier(i.variant,qty)} : i));
   };
   return (
@@ -2191,8 +2071,8 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
       <div className="cart-drawer" role="dialog" aria-modal="true" aria-label="Wholesale order" style={{position:"fixed",top:0,right:0,height:"100vh",background:C.white,zIndex:900,transform:open?"translateX(0)":"translateX(100%)",transition:"transform 0.3s ease",display:"flex",flexDirection:"column",fontFamily:FONT,boxShadow:"-4px 0 32px rgba(0,0,0,0.22)"}}>
         <div style={{padding:"15px 22px",borderBottom:"1px solid "+C.mist,display:"flex",justifyContent:"space-between",alignItems:"center",background:C.navy}}>
           <div>
-            <div style={{fontSize:9,letterSpacing:3,color:C.gold,textTransform:"uppercase",marginBottom:2}}>Wholesale Order</div>
-            <div style={{fontSize:15,color:C.white,fontFamily:"Georgia,serif"}}>Quote — {units} units</div>
+            <div style={{fontSize:16,color:C.white,fontFamily:"Georgia,serif",fontWeight:700}}>Your quote</div>
+            <div style={{fontSize:12,color:"rgba(255,255,255,.75)"}}>{cart.length ? `${units} units · 5 minimum per line` : "Wholesale quote"}</div>
           </div>
           <button type="button" onClick={()=>setOpen(false)} aria-label="Close order" style={{background:"none",border:"none",fontSize:22,color:"rgba(255,255,255,0.85)",cursor:"pointer",lineHeight:1}}>x</button>
         </div>
@@ -2205,8 +2085,8 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
           {cart.length===0 ? (
             <div style={{padding:"20px 0 8px"}}>
               <div style={{textAlign:"center",marginBottom:22}}>
-                <div style={{fontSize:20,fontWeight:800,fontFamily:"Georgia,serif",color:C.navy,marginBottom:8,lineHeight:1.2}}>Request Wholesale Pricing</div>
-                <div style={{fontSize:12,color:C.stone,lineHeight:1.6,maxWidth:300,margin:"0 auto"}}>Receive pricing tiers, MOQ requirements, white label options, and manufacturing timelines.</div>
+                <div style={{fontSize:22,fontWeight:800,fontFamily:"Georgia,serif",color:C.navy,marginBottom:8,lineHeight:1.2}}>Your quote is empty.</div>
+                <div style={{fontSize:14,color:C.stone,lineHeight:1.6,maxWidth:300,margin:"0 auto"}}>Add compounds from the wholesale catalog. Minimum 5 units per SKU.</div>
               </div>
 
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:18}}>
@@ -2235,7 +2115,7 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
               <div style={{textAlign:"center"}}>
                 <div style={{fontSize:11,color:C.mist,marginBottom:10}}>Add compounds from the catalog to begin.</div>
                 {setPage && (
-                  <button onClick={()=>{ setOpen(false); setPage("catalog"); }} className="btn-polish" style={{background:C.navy,color:C.gold,border:"none",padding:"11px 22px",fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase",cursor:"pointer"}}>Browse Catalog</button>
+                  <button onClick={()=>{ setOpen(false); setPage("catalog"); }} className="btn-polish" style={{background:C.navy,color:C.white,border:"none",borderRadius:999,padding:"12px 22px",fontSize:13,fontWeight:800,cursor:"pointer"}}>Shop the catalog</button>
                 )}
               </div>
             </div>
@@ -2248,7 +2128,8 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
               </div>
               <div style={{flex:1}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.navy}}>{p.n}</div>
-                <div style={{fontSize:10,color:C.stone,marginBottom:6}}>{variant.s} — {hasPrice(up)?fmt(up)+"/unit":NO_PRICE_LABEL}</div>
+                <div style={{fontSize:12,color:C.stone,marginBottom:6}}>{variant.s} · {hasPrice(up)?fmt(up)+"/unit":NO_PRICE_LABEL}</div>
+                <div style={{fontSize:11,color:C.stone,marginBottom:6}}>Minimum {DEFAULT_MIN_QTY} units. Reducing below that removes the line.</div>
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
                   <div style={{display:"flex",alignItems:"center",gap:5}}>
                     <button type="button" aria-label={`Decrease quantity of ${p.n}`} onClick={()=>upd(p.id,variant.id,qty-1)} style={{width:32,height:32,background:C.off,border:"1px solid "+C.mist,cursor:"pointer",color:C.navy,fontSize:16,display:"flex",alignItems:"center",justifyContent:"center"}}>-</button>
@@ -2277,10 +2158,17 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
               })}
             </div>
             {/* Subtotal */}
-            <div style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px solid "+C.mist,fontSize:12,color:C.stone}}>
-              <span>Subtotal ({units} units)</span>
-              <span style={{fontWeight:600,color:C.navy}}>{hasPrice(total)?fmt(total):NO_PRICE_LABEL}</span>
-            </div>
+            {pricedLines.length > 0 && (
+              <div style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px solid "+C.mist,fontSize:13,color:C.stone}}>
+                <span>Priced subtotal ({pricedLines.reduce((n,i)=>n+i.qty,0)} units)</span>
+                <span style={{fontWeight:700,color:C.navy}}>{fmt(pricedTotal)}</span>
+              </div>
+            )}
+            {quoteLines.length > 0 && (
+              <div style={{padding:"8px 0",borderBottom:"1px solid "+C.mist,fontSize:13,color:C.navy,lineHeight:1.5}}>
+                {quoteLines.length} line{quoteLines.length===1?"":"s"} marked {NO_PRICE_LABEL}. Those are quoted with this request and are not in the subtotal.
+              </div>
+            )}
             {/* Tax */}
             <div style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px solid "+C.mist,fontSize:12,color:C.stone}}>
               <span>Tax</span>
@@ -2293,10 +2181,10 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
             </div>
             {/* Order total */}
             <div style={{display:"flex",justifyContent:"space-between",padding:"10px 0",marginTop:2}}>
-              <span style={{fontSize:15,fontFamily:"Georgia,serif",fontWeight:700,color:C.navy}}>Order Total</span>
+              <span style={{fontSize:15,fontFamily:"Georgia,serif",fontWeight:700,color:C.navy}}>{quoteLines.length && pricedLines.length ? "Priced subtotal" : quoteLines.length ? "Quote request" : "Subtotal"}</span>
               <div style={{textAlign:"right"}}>
-                <div style={{fontSize:18,fontWeight:800,color:C.navy}}>{hasPrice(total)?fmt(total):NO_PRICE_LABEL}</div>
-                <div style={{fontSize:9,color:C.stone,marginTop:1}}>+ tax & shipping</div>
+                <div style={{fontSize:18,fontWeight:800,color:C.navy}}>{pricedLines.length ? fmt(pricedTotal) : NO_PRICE_LABEL}</div>
+                <div style={{fontSize:11,color:C.stone,marginTop:1}}>Tax and shipping on the final invoice</div>
               </div>
             </div>
             {/* Payment due — every line in this cart is an in-stock item
@@ -2304,8 +2192,8 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
                 order total is due before fulfillment. */}
             <div style={{padding:"10px 14px",background:C.off,border:"1px solid "+C.mist,marginBottom:12}}>
               <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:C.stone}}>
-                <span>In-Stock Items — Due in Full</span>
-                <span style={{fontWeight:700,color:C.navy}}>{hasPrice(total)?fmt(total):NO_PRICE_LABEL}</span>
+                <span>Priced lines — due in full before fulfillment</span>
+                <span style={{fontWeight:700,color:C.navy}}>{pricedLines.length ? fmt(pricedTotal) : "—"}</span>
               </div>
             </div>
             <div style={{padding:"7px 12px",background:C.navy,marginBottom:10,fontSize:9,color:C.gold,fontWeight:700,letterSpacing:1,textAlign:"center"}}>ACH · Zelle — No Credit or Debit Cards</div>
@@ -2321,6 +2209,10 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
                   <input aria-label="Business email" type="email" autoComplete="email" placeholder="Business Email" value={contact.email} onChange={e=>setContactField("email",e.target.value)} style={cartInputStyle} disabled={submitting}/>
                   <input aria-label="Phone" autoComplete="tel" placeholder="Phone (optional)" value={contact.phone} onChange={e=>setContactField("phone",e.target.value)} style={cartInputStyle} disabled={submitting}/>
                 </div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:8}}>
+                  <input aria-label="Business type" placeholder="Business type" value={contact.businessType} onChange={e=>setContactField("businessType",e.target.value)} style={cartInputStyle} disabled={submitting}/>
+                  <input aria-label="Estimated volume" placeholder="Estimated volume" value={contact.volume} onChange={e=>setContactField("volume",e.target.value)} style={cartInputStyle} disabled={submitting}/>
+                </div>
               </div>
             )}
 
@@ -2331,7 +2223,7 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
             )}
 
             <button onClick={submitOrder} disabled={!canSubmit} style={{width:"100%",padding:"12px 0",background:sent?C.navy:(canSubmit?C.navy:"#8E96A1"),border:"none",color:C.white,fontSize:12,fontWeight:700,letterSpacing:1.4,textTransform:"uppercase",cursor:canSubmit?"pointer":"not-allowed",marginBottom:7}}>
-              {sent ? "Request Submitted" : submitting ? "Submitting..." : "Submit For Review"}
+              {sent ? "Quote submitted" : submitting ? "Submitting..." : "Submit wholesale quote"}
             </button>
             <div style={{fontSize:9,color:C.stone,textAlign:"center",lineHeight:1.6,marginBottom:8}}>Orders are reviewed before fulfillment. Payment initiation does not guarantee approval. Business information, inventory availability, and compliance requirements are verified prior to processing.</div>
             <div style={{fontSize:9,color:C.stone,textAlign:"center",lineHeight:1.6}}>Tax and shipping calculated before final invoice.</div>
@@ -2387,10 +2279,36 @@ function NotFoundPage({ setPage }) {
   );
 }
 
+function readCatalogSlug() {
+  const path = normalizePath(window.location.pathname);
+  let slug = "";
+  if (path.startsWith("/catalog/")) slug = decodeURIComponent(path.slice("/catalog/".length));
+  else if (path.startsWith("/product/")) slug = decodeURIComponent(path.slice("/product/".length));
+  if (!slug) return "";
+  const dest = SLUG_REDIRECTS[slug];
+  if (dest === "/catalog") {
+    window.history.replaceState({}, "", "/catalog");
+    return "";
+  }
+  if (typeof dest === "string" && dest.startsWith("/catalog/")) {
+    window.history.replaceState({}, "", dest);
+    return dest.slice("/catalog/".length);
+  }
+  if (!GROUPED.some((p) => p.slug === slug)) {
+    window.history.replaceState({}, "", "/catalog");
+    return "";
+  }
+  return slug;
+}
+
 export default function App() {
-  const [gated, setGated] = useState(() => {
-    try { return sessionStorage.getItem("wsp_ruo_ack") !== "1"; } catch { return true; }
+  const [session, setSession] = useState(null);
+  const [authReady, setAuthReady] = useState(!supabase);
+  const [authBypass, setAuthBypass] = useState(() => {
+    try { return sessionStorage.getItem("wsp_auth_bypass") === "1"; } catch { return false; }
   });
+  const [authError, setAuthError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
   const [cart,  setCart]  = useState([]);
   const [copen, setCopen] = useState(false);
   const [page,  setPageState] = useState(() => pageIdFromPath(window.location.pathname));
@@ -2406,6 +2324,9 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const [productsMenuOpen, setProductsMenuOpen] = useState(false);
   const [catalogCategory, setCatalogCategory] = useState(null);
+  const [catalogSlug, setCatalogSlug] = useState(() => {
+    try { return readCatalogSlug(); } catch { return ""; }
+  });
   const partnerUnlocked = !!partnerAccess?.unlocked;
   const unlockPartnerAccess = (lead) => {
     const record = { unlocked: true, lead, unlockedAt: new Date().toISOString() };
@@ -2418,6 +2339,7 @@ export default function App() {
     // Any normal navigation lands on the catalog unfiltered — only
     // goToCatalogCategory below sets a filtered arrival.
     setCatalogCategory(null);
+    setCatalogSlug("");
     setPageState(id);
     setNavOpen(false);
     setProductsMenuOpen(false);
@@ -2430,9 +2352,48 @@ export default function App() {
     setQuoteModalOpen(true);
     setNavOpen(false);
   };
-  const acknowledgeGate = () => {
-    try { sessionStorage.setItem("wsp_ruo_ack", "1"); } catch { /* private mode */ }
-    setGated(false);
+  const openProduct = (slug) => {
+    setCatalogSlug(slug);
+    setPageState("catalog");
+    setNavOpen(false);
+    setProductsMenuOpen(false);
+    const path = "/catalog/" + slug;
+    if (window.location.pathname !== path) window.history.pushState({ page: "catalog" }, "", path);
+    window.scrollTo(0, 0);
+  };
+  const closeProduct = () => {
+    setCatalogSlug("");
+    setPageState("catalog");
+    if (window.location.pathname !== "/catalog") window.history.pushState({ page: "catalog" }, "", "/catalog");
+    window.scrollTo(0, 0);
+  };
+  useEffect(() => {
+    if (!supabase) return;
+    let live = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!live) return;
+      setSession(data.session || null);
+      setAuthReady(true);
+    }).catch(() => { if (live) setAuthReady(true); });
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => { live = false; data.subscription.unsubscribe(); };
+  }, []);
+  const signIn = async (provider) => {
+    if (!supabase) return;
+    setAuthBusy(true);
+    setAuthError("");
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: window.location.origin + "/" },
+    });
+    if (error) {
+      setAuthError(`${error.message} Email ${SALES_EMAIL} or call ${SALES_PHONE}.`);
+      setAuthBusy(false);
+    }
+  };
+  const signOut = async () => {
+    if (supabase) await supabase.auth.signOut();
+    setSession(null);
   };
 
   // Used by both the homepage quick-link cards and the header's "All
@@ -2490,7 +2451,11 @@ export default function App() {
   });
 
   useEffect(() => {
-    const onPop = () => setPageState(pageIdFromPath(window.location.pathname));
+    const onPop = () => {
+      const id = pageIdFromPath(window.location.pathname);
+      setPageState(id);
+      setCatalogSlug(id === "catalog" ? readCatalogSlug() : "");
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -2546,6 +2511,11 @@ export default function App() {
     });
   }, [page]);
 
+  const publicPage = ["privacy", "terms", "disclaimer", "cookies", "orderStatus", "adminLogin", "adminOrders", "adminOrderDetail"].includes(page);
+  const signedIn = !!session || (!supabase && authBypass);
+  const showGate = authReady && !signedIn && !publicPage;
+  const gated = showGate;
+
   useLayoutEffect(() => {
     const el = headerRef.current;
     if (!el) return;
@@ -2597,22 +2567,18 @@ export default function App() {
   if (page === "adminOrderDetail") return <AdminOrderDetailPage/>;
 
   const addToCart = (p, variant, qty) => {
-    // Defense-in-depth: a Custom Production variant or a quantity that
-    // crosses the large-volume threshold must never reach the cart, even if
-    // this is ever called from somewhere other than the gated "Add to
-    // Order" button (which already only renders when isPurchasable).
-    if (!isPurchasable(variant, qty)) return;
+    const quoteOnly = !hasPrice(unitPriceFor(variant, qty, p.c));
+    if (!quoteOnly && !isPurchasable(variant, qty)) return;
+    if (quoteOnly && fulfillmentStatus(variant) === "unavailable") return;
+    const safeQty = Math.max(DEFAULT_MIN_QTY, qty || DEFAULT_MIN_QTY);
     setCart(prev => {
       const ex = prev.find(i=>i.p.id===p.id && i.variant.id===variant.id);
       if (ex) {
-        const mergedQty = ex.qty + qty;
-        if (!isPurchasable(variant, mergedQty)) return prev;
-        // The tier/unit price must always be recomputed from the resulting
-        // quantity — never carried over from whichever tier applied to the
-        // smaller quantity already in the cart.
+        const mergedQty = ex.qty + safeQty;
+        if (!quoteOnly && !isPurchasable(variant, mergedQty)) return prev;
         return prev.map(i=>(i.p.id===p.id && i.variant.id===variant.id)?{...i,qty:mergedQty,tier:resolveTier(variant,mergedQty)}:i);
       }
-      return [...prev,{p,variant,qty,tier:resolveTier(variant,qty)}];
+      return [...prev,{p,variant,qty:safeQty,tier:resolveTier(variant,safeQty)}];
     });
     setCopen(true);
   };
@@ -2620,7 +2586,20 @@ export default function App() {
   return (
     <div style={{fontFamily:FONT,background:C.off,minHeight:"100vh"}}>
       <a className="skip-link" href="#main">Skip to content</a>
-      {gated && <Gate ok={acknowledgeGate}/>}
+      {showGate && (
+        <SignInGate
+          configured={!!supabase}
+          busy={authBusy}
+          error={authError}
+          onGoogle={() => signIn("google")}
+          onApple={() => signIn("apple")}
+          onContinue={() => {
+            try { sessionStorage.setItem("wsp_auth_bypass", "1"); } catch { /* ignore */ }
+            setAuthBypass(true);
+          }}
+          onOpenLegal={(id) => { setAuthBypass(true); setPage(id); }}
+        />
+      )}
       <div {...(gated ? { inert: "" } : {})}>
       <CartDrawer cart={cart} setCart={setCart} open={copen} setOpen={setCopen} setPage={setPage}/>
       <PartnerAccessModal open={partnerModalOpen} onClose={()=>setPartnerModalOpen(false)} unlocked={partnerUnlocked} onUnlock={unlockPartnerAccess} setPage={setPage}/>
@@ -2630,7 +2609,7 @@ export default function App() {
       <PersistentQuoteCTA onClick={()=>openQuote()}/>
       <header ref={headerRef} className="site-header">
       <div style={{background:C.navy2,color:C.gold,textAlign:"center",padding:"9px 12px",fontSize:11,letterSpacing:1.4,fontWeight:600,textTransform:"uppercase"}}>
-        Wholesale Manufacturing — American Manufacturing — Independent Testing — RUO Only
+        Made in the USA · No imported finished product · Research use only
       </div>
       <nav className="site-nav" aria-label="Primary" style={{background:C.navy,padding:"0 16px",display:"flex",alignItems:"center",gap:8,height:62,borderBottom:"1px solid rgba(201,168,76,0.15)"}}>
         <SpaLink href="/" onNavigate={()=>setPage("home")} className="nav-brand" style={{background:"none",textAlign:"left",minWidth:0,flex:"1 1 auto"}}>
@@ -2669,6 +2648,7 @@ export default function App() {
           <button type="button" className="nav-mobile-toggle" onClick={()=>setNavOpen(o=>!o)} aria-label={navOpen?"Close navigation menu":"Open navigation menu"} aria-expanded={navOpen} style={{background:"none",border:"1px solid rgba(201,168,76,0.5)",color:C.gold,fontSize:18,width:40,height:40,cursor:"pointer",lineHeight:1}}>
             {navOpen ? "×" : "☰"}
           </button>
+          {session && <button type="button" onClick={signOut} style={{background:"transparent",border:"1px solid rgba(201,168,76,.5)",color:C.gold,padding:"8px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>Sign out</button>}
           <button type="button" className="nav-cta" onClick={()=>setCopen(true)}>
             <span className="nav-cta-full">{count>0?"Order ("+count+")":"Request Pricing"}</span>
             <span className="nav-cta-short">{count>0?String(count):"Pricing"}</span>
@@ -2691,7 +2671,8 @@ export default function App() {
       )}
       <main id="main">
       {page==="home"    && <><Hero setPage={setPage} onRequestQuote={()=>openQuote()}/><WhyPartners/><WhoWeServe/><UnlockPartnerCTA partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} setPage={setPage}/><StatsStrip/><TrustBanner/><LabTestingSection/><HomeSections setPage={setPage} goToCatalogCategory={goToCatalogCategory}/></>}
-      {page==="catalog" && <Catalog addToCart={addToCart} openCart={()=>setCopen(true)} partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} onRequestConsultation={(type,ctx)=>setConsultationRequest({type,...ctx})} onRequestAvailability={(p,variant)=>openQuote(`${p.n} ${variant.s}`)} initialCategory={catalogCategory}/>}
+      {page==="catalog" && catalogSlug && <ProductDetail product={GROUPED.find((p) => p.slug === catalogSlug)} onBack={closeProduct} onQuote={openQuote} onAdd={addToCart}/>}
+      {page==="catalog" && !catalogSlug && <Catalog addToCart={addToCart} openCart={()=>setCopen(true)} partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} onRequestConsultation={(type,ctx)=>setConsultationRequest({type,...ctx})} onRequestAvailability={(p,variant)=>openQuote(`${p.n} ${variant.s}`)} onOpenProduct={openProduct} initialCategory={catalogCategory}/>}
       {page==="wl"      && <WLPage setPage={setPage}/>}
       {page==="about"   && <AboutPage/>}
       {page==="coa"     && <COAPage/>}

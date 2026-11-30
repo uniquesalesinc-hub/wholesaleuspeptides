@@ -9,7 +9,7 @@ const MIST = "#D4CFC6";
 const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 const VOLUME_TIERS = [
-  "3-9 units",
+  "5-9 units",
   "10-25 units",
   "25-50 units",
   "50-100 units",

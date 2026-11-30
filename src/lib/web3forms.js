@@ -44,7 +44,26 @@ async function readResult(res) {
   return data;
 }
 
+async function submitLeadApi(payload) {
+  const res = await fetch("/api/leads/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(payload),
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* ignore */ }
+  if (res.ok && data && data.success === true) return data;
+  const err = new Error((data && data.message) || "Lead delivery failed");
+  err.code = (data && data.code) || (res.status === 503 ? "not_configured" : "delivery_failed");
+  throw err;
+}
+
 export async function submitWeb3Form(fields) {
+  try {
+    return await submitLeadApi({ botcheck: "", ...fields });
+  } catch (err) {
+    if (!err || err.code !== "not_configured") throw err;
+  }
   assertConfigured();
   const res = await fetch("https://api.web3forms.com/submit", {
     method: "POST",
@@ -55,6 +74,16 @@ export async function submitWeb3Form(fields) {
 }
 
 export async function submitWeb3FormData(formData) {
+  const payload = { botcheck: formData.get("botcheck") || "" };
+  for (const [key, value] of formData.entries()) {
+    if (typeof value === "string") payload[key] = value;
+    else if (value && value.name) payload[key] = `Attachment listed: ${value.name} (${value.size} bytes)`;
+  }
+  try {
+    return await submitLeadApi(payload);
+  } catch (err) {
+    if (!err || err.code !== "not_configured") throw err;
+  }
   assertConfigured();
   formData.set("access_key", ACCESS_KEY);
   if (!formData.has("botcheck")) formData.set("botcheck", "");
