@@ -4,9 +4,12 @@ import { SALES_EMAIL, SALES_PHONE, SALES_PHONE_TEL } from "../lib/web3forms";
 const NAVY = "#05111F";
 const GOLD = "#C9A84C";
 
-export default function SignInGate({ configured, busy, error, onGoogle, onApple, onContinue, onOpenLegal }) {
+export default function SignInGate({ google, apple, checking, busy, error, onGoogle, onApple, onContinue, onOpenLegal }) {
   const [ack, setAck] = useState(false);
   const can = ack && !busy;
+  const showGoogle = google && !checking;
+  const showApple = apple && !checking;
+  const showFallback = !checking && !showGoogle && !showApple;
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: NAVY, display: "grid", placeItems: "center", padding: 16, overflowY: "auto" }}>
@@ -35,16 +38,25 @@ export default function SignInGate({ configured, busy, error, onGoogle, onApple,
             <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} style={{ marginTop: 3 }} />
             <span>I am <b>21 or older</b> and understand all products are sold for <b>laboratory research use only</b>, not for human or veterinary use.</span>
           </label>
-          {!configured && (
+          {checking && (
+            <p style={{ background: "#F7F6F3", border: "1px solid #D4CFC6", borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.55 }}>
+              Checking sign-in options…
+            </p>
+          )}
+          {showFallback && (
             <p role="alert" style={{ background: "#F7F6F3", border: "1px solid #D4CFC6", borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.55 }}>
-              Google and Apple sign-in is not connected yet. Email {SALES_EMAIL} or call {SALES_PHONE}. You can continue to the wholesale site while this is being set up.
+              Google and Apple sign-in is not available right now. Email {SALES_EMAIL} or call {SALES_PHONE}. You can continue to the wholesale site.
             </p>
           )}
           {error && <p role="alert" style={{ color: "#8B2E2E", fontSize: 13 }}>{error}</p>}
           <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
-            <button type="button" disabled={!can || !configured} onClick={onGoogle} style={btn(can && configured)}>{busy ? "Please wait…" : "Continue with Google"}</button>
-            <button type="button" disabled={!can || !configured} onClick={onApple} style={btn(can && configured, true)}>{busy ? "Please wait…" : "Continue with Apple"}</button>
-            {!configured && (
+            {showGoogle && (
+              <button type="button" disabled={!can} onClick={onGoogle} style={btn(can)}>{busy ? "Please wait…" : "Continue with Google"}</button>
+            )}
+            {showApple && (
+              <button type="button" disabled={!can} onClick={onApple} style={btn(can, true)}>{busy ? "Please wait…" : "Continue with Apple"}</button>
+            )}
+            {showFallback && (
               <button type="button" disabled={!ack} onClick={onContinue} style={btn(ack, true)}>Continue to the wholesale site</button>
             )}
           </div>
