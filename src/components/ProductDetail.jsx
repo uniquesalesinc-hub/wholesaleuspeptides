@@ -23,7 +23,7 @@ export default function ProductDetail({ product, onBack, onQuote, onAdd }) {
       <button type="button" onClick={onBack} style={{ background: "none", border: "none", color: NAVY, fontWeight: 700, cursor: "pointer", padding: 0, marginBottom: 16 }}>← Wholesale catalog</button>
       <div className="product-detail-grid">
         <div className="product-detail-visual">
-          <img src={imageFor(product.c)} alt="" width="800" height="800" />
+          <img src={product.image ? `/images/master/${product.image}-800.webp` : imageFor(product.c)} alt={`${product.n}, ${variant.s}`} width="800" height="800" />
         </div>
         <div>
           <div style={{ color: GOLD, fontSize: 12, fontWeight: 800, letterSpacing: "0.14em", textTransform: "uppercase" }}>{product.displayCategory}</div>

@@ -258,7 +258,7 @@ function upsertCanonical(href) {
 // bar entirely (still reachable via "All" and search) — see CATEGORY_DISPLAY.
 // Every product stays in its natural category — availability is handled at
 // the variant level (see fulfillmentStatus below), not by a separate category.
-const CATS = ["All","Single Peptides","WP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies","Peptides","Bio Regulators","Creams"];
+const CATS = ["All","Single Peptides","WP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies","Peptides","Bio Regulators"];
 
 // Maps each internal product-data category to the label customers see.
 // This is a display-only mapping — it never changes the underlying `c`
@@ -270,7 +270,7 @@ const CATEGORY_DISPLAY = {
   "Blends": "Peptides",
   "Bio Regulators": "Bio Regulators",
   "Sprays": "Sprays",
-  "Topicals": "Creams",
+  "Topicals": "Topicals",
   "Capsules": "Capsules",
   "Diluents": "Diluents",
 };
@@ -283,7 +283,7 @@ function displayCategory(item) {
 // CATS entry. These are matched specially in matchesCatalogFilter below
 // and are never added to CATS itself, so the catalog's own pill row is
 // unaffected — it only ever renders/sets plain CATS values.
-const SPRAYS_CREAMS_CAPSULES = "Sprays, Creams & Capsules";
+const SPRAYS_CREAMS_CAPSULES = "Sprays, Topicals & Capsules";
 const CUSTOM_PRODUCTION_FILTER = "Custom Production";
 
 // Cross-category supporting products: kept in their own internal category
@@ -296,7 +296,7 @@ const CROSS_LISTED_CATEGORIES = {};
 // match) and the homepage quick links (the two combined filters above).
 function matchesCatalogFilter(p, cat) {
   if (cat === "All") return true;
-  if (cat === SPRAYS_CREAMS_CAPSULES) return ["Sprays","Topicals","Creams","Capsules"].includes(displayCategory(p));
+  if (cat === SPRAYS_CREAMS_CAPSULES) return ["Sprays","Topicals","Capsules"].includes(displayCategory(p));
   if (cat === CUSTOM_PRODUCTION_FILTER) return p.variants.some(v => v.stockStatus === "custom_production");
   if (displayCategory(p) === cat) return true;
   const crossListed = CROSS_LISTED_CATEGORIES[p.c];
@@ -382,12 +382,14 @@ function groupProducts(flat) {
         displayCategory: item.displayCategory,
         description: item.description || "",
         contents: item.contents || "",
+        image: item.image || "",
         restored: !!item.restored,
         variants: [],
       });
     }
     const grp = map.get(key);
     if (item.hot === 1) grp.hot = 1;
+    if (item.image) grp.image = item.image;
     grp.variants.push({ id: item.id, s: item.s, R1:item.R1, R2:item.R2, R3:item.R3, T1:item.T1, T2:item.T2, T3:item.T3, T4:item.T4, T5:item.T5, CT1:item.CT1, CT2:item.CT2, CT3:item.CT3, CT4:item.CT4, customTierRanges: item.customTierRanges, exemptFromLargeVolumeReview: item.exemptFromLargeVolumeReview, stockStatus: item.stockStatus, customProductionAvailable: item.customProductionAvailable, contents: item.contents, restored: !!item.restored });
   }
   return Array.from(map.values());
@@ -536,8 +538,8 @@ function MasterImage({ file, alt, sizes, priority = false, className, style }) {
   );
 }
 
-function ProductVisual({ name, strength, cat }) {
-  const file = masterFileFor(cat);
+function ProductVisual({ name, strength, cat, image }) {
+  const file = image || masterFileFor(cat);
   const alt = strength ? `${name}, ${strength}` : name;
   return (
     <div className="product-visual">
@@ -547,10 +549,10 @@ function ProductVisual({ name, strength, cat }) {
         sizes="(max-width: 600px) 92vw, (max-width: 1100px) 45vw, 320px"
         className="product-img"
       />
-      <div className="product-label-overlay">
+      {!image && <div className="product-label-overlay">
         <div className="product-label-name">{name}</div>
         {strength && <div className="product-label-strength">{strength}</div>}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -603,7 +605,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
     <div onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)}
       style={{background:C.white,border:"1px solid "+(hov?C.gold:C.mist),display:"flex",flexDirection:"column",transition:"all 0.25s ease",boxShadow:hov?"0 12px 32px rgba(5,17,31,0.16)":"0 2px 8px rgba(5,17,31,0.04)",transform:hov?"translateY(-4px)":"translateY(0)"}}>
       <div style={{position:"relative",flexShrink:0,transform:hov?"scale(1.03)":"scale(1)",transition:"transform 0.35s ease",overflow:"hidden"}}>
-        <ProductVisual name={p.n} strength={variant.s} cat={p.c}/>
+        <ProductVisual name={p.n} strength={variant.s} cat={p.c} image={p.image}/>
         {p.hot===1 && <div style={{position:"absolute",top:9,left:9,background:C.navy,color:C.gold,fontSize:8,fontWeight:700,letterSpacing:2,textTransform:"uppercase",padding:"3px 8px",zIndex:2}}>Top Seller</div>}
         <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:C.gold,zIndex:2}}/>
       </div>
@@ -2127,7 +2129,7 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
             return (
             <div key={p.id+"-"+variant.id} style={{display:"flex",gap:12,paddingBottom:14,marginBottom:14,borderBottom:"1px solid "+C.mist}}>
               <div style={{width:54,height:54,background:"#F8F7F3",flexShrink:0,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center"}}>
-                <MasterImage file={masterFileFor(p.c)} alt={p.n} sizes="54px" style={{width:"100%",height:"100%",objectFit:"contain",padding:"4px",boxSizing:"border-box"}}/>
+                <MasterImage file={p.image || masterFileFor(p.c)} alt={p.n} sizes="54px" style={{width:"100%",height:"100%",objectFit:"contain",padding:"4px",boxSizing:"border-box"}}/>
               </div>
               <div style={{flex:1}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.navy}}>{p.n}</div>
@@ -2429,7 +2431,7 @@ export default function App() {
   const productMenuItems = [
     { label: "Peptides", href: "/catalog", onSelect: () => goToCatalogCategory("Peptides") },
     { label: "Bio Regulators", href: "/catalog", onSelect: () => goToCatalogCategory("Bio Regulators") },
-    { label: "Sprays, Creams & Capsules", href: "/catalog", onSelect: () => goToCatalogCategory(SPRAYS_CREAMS_CAPSULES) },
+    { label: "Sprays, Topicals & Capsules", href: "/catalog", onSelect: () => goToCatalogCategory(SPRAYS_CREAMS_CAPSULES) },
     { label: "Custom Production", href: "/catalog", onSelect: () => goToCatalogCategory(CUSTOM_PRODUCTION_FILTER) },
     { label: "View Full Catalog", href: "/catalog", onSelect: () => setPage("catalog") },
   ];
