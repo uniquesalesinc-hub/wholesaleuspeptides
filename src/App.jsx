@@ -404,6 +404,28 @@ const GROUPED = groupProducts(P);
 // GROUPED), so it reads as prominent supporting inventory rather than a
 // peptide or bio regulator itself, without duplicating or moving the
 // underlying product record.
+const TOPICALS_AT_END = new Set(["PP405", "AHK-Cu Tincture", "GHK-Cu Tincture"]);
+function catalogGroupRank(p) {
+  const display = displayCategory(p);
+  if (p.c === "Sprays" || display === "Sprays") return 1;
+  if (p.c === "Topicals" || display === "Topicals" || display === "Creams") return 2;
+  if (p.c === "Capsules" || display === "Capsules") return 3;
+  return 0;
+}
+function sortCatalogGroups(rows) {
+  return rows
+    .map((p, index) => ({ p, index }))
+    .sort((a, b) => {
+      const groupDelta = catalogGroupRank(a.p) - catalogGroupRank(b.p);
+      if (groupDelta) return groupDelta;
+      if (catalogGroupRank(a.p) === 2) {
+        const endDelta = (TOPICALS_AT_END.has(a.p.n) ? 1 : 0) - (TOPICALS_AT_END.has(b.p.n) ? 1 : 0);
+        if (endDelta) return endDelta;
+      }
+      return a.index - b.index;
+    })
+    .map((entry) => entry.p);
+}
 const RECON_WATER_PROMINENT_INDEX = 6;
 function withReconWaterPositioned(rows, cat) {
   if (cat !== "Peptides" && cat !== "Bio Regulators") return rows;
@@ -793,7 +815,7 @@ function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialC
   }, [initialCategory]);
   const [srch, setSrch] = useState("");
   const [toast, setToast] = useState("");
-  const rows = withReconWaterPositioned(GROUPED.filter(p=>matchesCatalogFilter(p,cat)&&(!srch||p.n.toLowerCase().includes(srch.toLowerCase())||displayCategory(p).toLowerCase().includes(srch.toLowerCase())||p.variants.some(v=>v.s.toLowerCase().includes(srch.toLowerCase())))), cat);
+  const rows = withReconWaterPositioned(sortCatalogGroups(GROUPED.filter(p=>matchesCatalogFilter(p,cat)&&(!srch||p.n.toLowerCase().includes(srch.toLowerCase())||displayCategory(p).toLowerCase().includes(srch.toLowerCase())||p.variants.some(v=>v.s.toLowerCase().includes(srch.toLowerCase()))))), cat);
   const add = (p,variant,qty,tier) => {
     if (addToCart) addToCart(p,variant,qty,tier);
     setToast(p.n);
