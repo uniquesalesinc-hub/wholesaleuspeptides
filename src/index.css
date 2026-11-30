@@ -102,6 +102,14 @@
 }
 
 /* ── HOMEPAGE HERO ──────────────────────────────────────────────────────────── */
+.hero-kicker span {
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  color: #C9A84C;
+  text-transform: uppercase;
+  font-weight: 700;
+  line-height: 1.45;
+}
 .hero-grid {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
@@ -132,7 +140,8 @@
   box-shadow: 0 22px 30px rgba(0,0,0,0.5);
 }
 
-.hero-visual-item img {
+.hero-visual-item img,
+.hero-photo {
   display: block;
   width: 100%;
   height: 100%;
@@ -252,7 +261,7 @@
 
 /* ── FOOTER ─────────────────────────────────────────────────────────────────── */
 .footer-link {
-  color: rgba(255,255,255,0.4);
+  color: rgba(255,255,255,0.86);
   transition: color 200ms ease;
 }
 
@@ -327,11 +336,68 @@ html, body {
 }
 
 /* ── NAV — mobile collapse ──────────────────────────────────────────────────── */
+.site-header { position: sticky; top: 0; z-index: 800; }
+.nav-brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-cta {
+  background: #C9A84C;
+  border: none;
+  color: #05111F;
+  padding: 9px 14px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.nav-cta-short { display: none; }
 .nav-mobile-toggle { display: none; }
-@media (max-width: 768px) {
-  .site-nav { padding: 0 16px !important; }
+.nav-mobile-panel {
+  position: fixed;
+  z-index: 790;
+  left: 0;
+  right: 0;
+  top: var(--site-header-height, 104px);
+  bottom: 0;
+  background: #05111F;
+  overflow-y: auto;
+  padding: 8px 0 88px;
+}
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  background: #fff;
+  color: #05111F;
+  padding: 8px 12px;
+  z-index: 10000;
+  font-weight: 700;
+}
+.skip-link:focus { top: 8px; }
+:focus-visible { outline: 2px solid #C9A84C; outline-offset: 2px; }
+.cart-drawer { width: min(100vw, 390px); }
+@media (max-width: 1100px) {
+  .site-nav { padding: 0 12px !important; }
   .nav-links { display: none !important; }
   .nav-mobile-toggle { display: flex !important; align-items: center; justify-content: center; }
+  .nav-brand-sub { display: none; }
+}
+@media (max-width: 420px) {
+  .nav-cta { padding: 9px 10px; letter-spacing: 0.3px; }
+  .nav-cta-full { display: none; }
+  .nav-cta-short { display: inline; }
+}
+@media (max-width: 768px) {
+  body { padding-bottom: 76px; }
+  .contact-grid { grid-template-columns: 1fr !important; }
+  .coa-filter-grid { grid-template-columns: 1fr !important; }
+  input, select, textarea { font-size: 16px !important; }
+}
+@media (max-width: 640px) {
+  .page-pad { padding-left: 16px !important; padding-right: 16px !important; }
+  .hero-pad { padding: 48px 16px 36px !important; }
+  .hero-copy h1 { font-size: 32px !important; letter-spacing: -0.4px !important; }
 }
 
 /* ── TRUST BANNER — pillar grid ─────────────────────────────────────────────── */

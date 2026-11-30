@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { trackEvent } from "../lib/analytics";
+import { formErrorMessage, isEmail, submitWeb3Form } from "../lib/web3forms";
 
 const NAVY = "#05111F";
 const GOLD = "#C9A84C";
-const STONE = "#8A8680";
+const STONE = "#4A5562";
 const MIST = "#D4CFC6";
 const OFF = "#F7F6F3";
 
@@ -17,33 +18,18 @@ const BUSINESS_TYPES = [
   "Other",
 ];
 
-// Web3Forms access key. Replace VITE_WEB3FORMS_ACCESS_KEY in your environment
-// (.env / Vercel project settings) with a real key registered to
-// support@wholesaleuspeptides.com before launch — see .env.example.
-const WEB3FORMS_ACCESS_KEY = import.meta.env.VITE_WEB3FORMS_ACCESS_KEY;
-
 async function submitPartnerLead(lead) {
-  try {
-    await fetch("https://api.web3forms.com/submit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        access_key: WEB3FORMS_ACCESS_KEY,
-        subject: "New Wholesale Partner Access Request",
-        from_name: "WholesaleUSPeptides.com — Partner Access",
-        email: "support@wholesaleuspeptides.com",
-        name: lead.name,
-        company: lead.company,
-        business_email: lead.email,
-        phone: lead.phone || "Not provided",
-        business_type: lead.businessType,
-      }),
-    });
-  } catch (err) {
-    // Best-effort delivery — the unlock proceeds regardless so a visitor's
-    // access is never blocked by an email-delivery failure.
-    console.error("Partner lead submission failed:", err);
-  }
+  await submitWeb3Form({
+    subject: "New Wholesale Partner Access Request",
+    from_name: "WholesaleUSPeptides.com — Partner Access",
+    email: "support@wholesaleuspeptides.com",
+    replyto: lead.email,
+    name: lead.name,
+    company: lead.company,
+    business_email: lead.email,
+    phone: lead.phone || "Not provided",
+    business_type: lead.businessType,
+  });
 }
 
 const RESOURCES = [
@@ -57,41 +43,50 @@ const RESOURCES = [
 
 function Field({ label, children }) {
   return (
-    <div style={{ marginBottom: 13 }}>
-      <div style={{ fontSize: 9, letterSpacing: 1.5, color: STONE, textTransform: "uppercase", fontWeight: 700, marginBottom: 4 }}>{label}</div>
+    <label style={{ display: "block", marginBottom: 13 }}>
+      <span style={{ display: "block", fontSize: 11, letterSpacing: 1.2, color: STONE, textTransform: "uppercase", fontWeight: 700, marginBottom: 4 }}>{label}</span>
       {children}
-    </div>
+    </label>
   );
 }
+
+const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 const inputStyle = {
   width: "100%",
   padding: "10px 12px",
   border: "1px solid " + MIST,
   background: "#fff",
-  fontSize: 13,
+  fontSize: 16,
   color: NAVY,
   outline: "none",
   boxSizing: "border-box",
-  fontFamily: "'Inter',sans-serif",
+  fontFamily: FONT,
 };
 
 export default function PartnerAccessModal({ open, onClose, unlocked, onUnlock, setPage }) {
   const [form, setForm] = useState({ name: "", company: "", email: "", phone: "", businessType: "" });
   const [submitting, setSubmitting] = useState(false);
   const [justUnlocked, setJustUnlocked] = useState(false);
+  const [deliveryNote, setDeliveryNote] = useState("");
 
   if (!open) return null;
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email);
-  const canSubmit = form.name.trim() && form.company.trim() && emailValid && form.businessType && !submitting;
+  const canSubmit = form.name.trim() && form.company.trim() && isEmail(form.email) && form.businessType && !submitting;
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e) => {
+    e.preventDefault();
     if (!canSubmit) return;
     setSubmitting(true);
-    await submitPartnerLead(form);
+    let note = "";
+    try {
+      await submitPartnerLead(form);
+    } catch (err) {
+      note = formErrorMessage(err);
+    }
     onUnlock(form);
+    setDeliveryNote(note);
     setSubmitting(false);
     setJustUnlocked(true);
     trackEvent("partner_access_unlocked", { business_type: form.businessType });
@@ -107,23 +102,24 @@ export default function PartnerAccessModal({ open, onClose, unlocked, onUnlock, 
   return (
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(3,13,24,0.72)", zIndex: 950 }} />
-      <div style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "92%", maxWidth: 460, maxHeight: "88vh", overflowY: "auto", background: "#fff", zIndex: 960, fontFamily: "'Inter',sans-serif", boxShadow: "0 24px 60px rgba(0,0,0,0.35)" }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="partner-modal-title" style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "92%", maxWidth: 460, maxHeight: "88vh", overflowY: "auto", background: "#fff", zIndex: 960, fontFamily: FONT, boxShadow: "0 24px 60px rgba(0,0,0,0.35)" }}>
         <div style={{ background: NAVY, padding: "20px 26px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid " + GOLD }}>
           <div>
             <div style={{ fontSize: 9, letterSpacing: 3, color: GOLD, textTransform: "uppercase", fontWeight: 700, marginBottom: 6 }}>
               {showResources ? "Access Granted" : "Partner Access"}
             </div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "#fff", fontFamily: "Georgia,serif", lineHeight: 1.3 }}>
+            <div id="partner-modal-title" style={{ fontSize: 18, fontWeight: 800, color: "#fff", fontFamily: "Georgia,serif", lineHeight: 1.3 }}>
               {showResources ? "Your Partner Resources" : "Unlock Partner Pricing & Resources"}
             </div>
           </div>
-          <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 22, color: "rgba(255,255,255,0.4)", cursor: "pointer", lineHeight: 1 }}>×</button>
+          <button type="button" onClick={onClose} aria-label="Close" style={{ background: "none", border: "none", fontSize: 22, color: "rgba(255,255,255,0.85)", cursor: "pointer", lineHeight: 1 }}>×</button>
         </div>
 
         <div style={{ padding: "24px 26px 28px" }}>
           {!showResources && (
             <>
-              <p style={{ fontSize: 12, color: STONE, lineHeight: 1.8, marginBottom: 20 }}>
+              <form onSubmit={handleSubmit}>
+              <p style={{ fontSize: 13, color: STONE, lineHeight: 1.7, marginBottom: 20 }}>
                 Access volume pricing, downloadable catalogs, manufacturing resources, and partner materials.
               </p>
               <Field label="Full Name">
@@ -146,11 +142,12 @@ export default function PartnerAccessModal({ open, onClose, unlocked, onUnlock, 
                   ))}
                 </select>
               </Field>
-              <button onClick={handleSubmit} disabled={!canSubmit} className="btn-polish"
+              <button type="submit" disabled={!canSubmit} className="btn-polish"
                 style={{ width: "100%", marginTop: 8, padding: "13px 0", background: canSubmit ? GOLD : "#D8D2C6", border: "none", color: NAVY, fontSize: 11, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", cursor: canSubmit ? "pointer" : "not-allowed" }}>
                 {submitting ? "Submitting..." : "Unlock Partner Access"}
               </button>
-              <div style={{ fontSize: 9, color: STONE, lineHeight: 1.7, textAlign: "center", marginTop: 12 }}>
+              </form>
+              <div style={{ fontSize: 12, color: STONE, lineHeight: 1.7, textAlign: "center", marginTop: 12 }}>
                 Your information is used only to verify wholesale partner status and deliver manufacturing resources.
               </div>
             </>
@@ -158,9 +155,12 @@ export default function PartnerAccessModal({ open, onClose, unlocked, onUnlock, 
 
           {showResources && (
             <>
-              <p style={{ fontSize: 12, color: STONE, lineHeight: 1.8, marginBottom: 18 }}>
+              <p style={{ fontSize: 13, color: STONE, lineHeight: 1.7, marginBottom: 12 }}>
                 Thank you. Volume pricing and partner resources are unlocked below — access remains active on this device for future visits.
               </p>
+              {deliveryNote && (
+                <p role="alert" style={{ fontSize: 13, color: "#8B2E2E", lineHeight: 1.6, marginBottom: 14 }}>{deliveryNote}</p>
+              )}
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {RESOURCES.map((r) => {
                   const content = (

@@ -31,7 +31,7 @@ export default function TrustBanner() {
               <div style={{ fontSize: 10, fontWeight: 700, color: GOLD, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 5 }}>
                 {label}
               </div>
-              <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.35)', lineHeight: 1.6 }}>
+              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.78)', lineHeight: 1.5 }}>
                 {sub}
               </div>
             </div>
