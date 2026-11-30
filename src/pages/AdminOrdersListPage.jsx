@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabaseClient";
 import { listOrders } from "../lib/adminApi";
 import { STATUS_LABELS } from "../lib/orderStatus";
 
-const NAVY = "#05111F", GOLD = "#C9A84C", STONE = "#4A5562", MIST = "#D4CFC6", OFF = "#F7F6F3";
+const NAVY = "#05111F", GOLD = "#C9A84C", STONE = "#4A5562", MIST = "#D4CFC6", OFF = "#FFFFFF";
 const fmt = (n) => (n != null ? "$" + Number(n).toFixed(2) : "—");
 
 export default function AdminOrdersListPage() {

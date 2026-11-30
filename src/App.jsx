@@ -70,7 +70,7 @@ async function submitOrderRequest(cart, pricedTotal, units, contact) {
 
 const C = {
   navy:"#05111F", navy2:"#0A1E30", gold:"#C9A84C",
-  white:"#FFFFFF", off:"#F7F6F3", mist:"#D4CFC6",
+  white:"#FFFFFF", off:"#FFFFFF", mist:"#D4CFC6",
   stone:"#4A5562", ink:"#1C2B3A", red:"#8B2E2E", green:"#2E6B4A",
 };
 
@@ -896,7 +896,7 @@ function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialC
         </div>
       </div>
       <div style={{maxWidth:1400,margin:"0 auto",padding:"24px 40px 72px"}}>
-        <div style={{background:"#EDE9DF",border:"1px solid "+C.mist,padding:"9px 14px",marginBottom:16,fontSize:10,color:"#6B5E4A",lineHeight:1.7}}>
+        <div style={{background:"#FFFFFF",border:"1px solid "+C.mist,padding:"9px 14px",marginBottom:16,fontSize:10,color:"#6B5E4A",lineHeight:1.7}}>
           <strong style={{color:C.red}}>RUO ONLY.</strong> All compounds are intended solely for laboratory research use — not for human or veterinary use, consumption, diagnosis, treatment, or therapeutic application. Not FDA approved.
         </div>
         <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:9,alignItems:"center"}}>
@@ -909,7 +909,7 @@ function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialC
             style={{marginLeft:"auto",padding:"5px 12px",border:"1px solid "+C.mist,fontSize:11,outline:"none",background:C.white,color:C.navy,minWidth:170}}/>
         </div>
         <div style={{fontSize:10,color:C.stone,marginBottom:16}}>{rows.length} compounds — enter quantity, pricing is calculated automatically</div>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:1,background:C.mist}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:1,background:C.white}}>
           {rows.map(p=><ProdCard key={p.id} p={p} onAdd={add} onOpenCart={openCart} partnerUnlocked={partnerUnlocked} onUnlockClick={onUnlockClick} onRequestConsultation={onRequestConsultation} onRequestAvailability={onRequestAvailability} onOpenProduct={onOpenProduct}/>)}
         </div>
       </div>
@@ -971,7 +971,7 @@ function WhoWeServe() {
           <div style={{fontSize:9,letterSpacing:4,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:14}}>Who We Serve</div>
           <h2 style={{fontSize:36,fontWeight:800,lineHeight:1.18,color:C.navy,fontFamily:"Georgia,serif",letterSpacing:-0.5,marginBottom:12}}>Trusted by Distribution Partners &amp; Private-Label Brands</h2>
         </div>
-        <div className="home-serve-grid" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:1,background:C.mist}}>
+        <div className="home-serve-grid" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:1,background:C.white}}>
           {served.map((label,i)=>(
             <div key={i} style={{background:C.white,padding:"30px 26px",textAlign:"center"}}>
               <div style={{width:26,height:3,background:C.gold,margin:"0 auto 16px"}}/>
@@ -1243,7 +1243,7 @@ function HomeSections({ setPage, goToCatalogCategory }) {
             <div style={{fontSize:9,letterSpacing:4,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:12}}>Product Categories</div>
             <h2 style={{fontSize:34,fontWeight:800,lineHeight:1.18,color:C.navy,fontFamily:"Georgia,serif",letterSpacing:-0.5}}>What We Supply</h2>
           </div>
-          <div className="home-cats-grid" style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:1,background:C.mist}}>
+          <div className="home-cats-grid" style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:1,background:C.white}}>
             {cats.map(({label,desc,cta,filter})=>(
               <CategoryQuickLinkCard key={filter} label={label} desc={desc} cta={cta} onClick={()=>goToCatalogCategory(filter)}/>
             ))}
@@ -1263,7 +1263,7 @@ function HomeSections({ setPage, goToCatalogCategory }) {
               View Full Catalog
             </button>
           </div>
-          <div className="home-featured-grid" style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:1,background:C.mist}}>
+          <div className="home-featured-grid" style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:1,background:C.white}}>
             {featured.map((item,i)=>(
               <div key={i} style={{background:C.white,display:"flex",flexDirection:"column"}}>
                 <div style={{height:210,background:C.off,overflow:"hidden"}}>
@@ -1341,7 +1341,7 @@ function HomeSections({ setPage, goToCatalogCategory }) {
               Production is carried out through qualified domestic manufacturing partners with documented chain-of-custody procedures and lot traceability.
             </p>
           </div>
-          <div className="home-mfg-grid" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:1,background:C.mist}}>
+          <div className="home-mfg-grid" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:1,background:C.white}}>
             {mfg.map(({t,b},i)=>(
               <div key={i} style={{background:C.white,padding:"30px 26px"}}>
                 <div style={{width:26,height:3,background:C.gold,marginBottom:16}}/>
@@ -1575,7 +1575,7 @@ function WLPage({ setPage }) {
             <div style={{marginBottom:18}}>
               {inp("br","White-Label Brand Name","Name for labels")}
             </div>
-            <div style={{padding:"10px 14px",background:"#EDE9DF",border:"1px solid "+C.mist,marginBottom:18,fontSize:10,color:"#6B5E4A",lineHeight:1.7}}>
+            <div style={{padding:"10px 14px",background:"#FFFFFF",border:"1px solid "+C.mist,marginBottom:18,fontSize:10,color:"#6B5E4A",lineHeight:1.7}}>
               Accepted: Adobe Illustrator (.ai), print-ready PDF (CMYK 300dpi+), high-resolution PNG. Labels must include compound name, lot number placeholder, and clear QR zone. No therapeutic or human-use claims permitted.
             </div>
             <div style={{display:"flex",gap:10}}>
@@ -1747,7 +1747,7 @@ function AboutPage() {
             </div>
           </div>
         ))}
-        <div style={{background:"#EDE9DF",border:"1px solid "+C.mist,padding:"14px 18px",fontSize:11,color:"#6B5E4A",lineHeight:1.9}}>
+        <div style={{background:"#FFFFFF",border:"1px solid "+C.mist,padding:"14px 18px",fontSize:11,color:"#6B5E4A",lineHeight:1.9}}>
           All products are intended solely for legitimate laboratory research by qualified professionals aged 18 and over. Not for human or veterinary use. Not FDA approved. Purchasers affirm they will handle and distribute compounds in full compliance with applicable law.
         </div>
       </div>
@@ -1881,7 +1881,7 @@ function COAPage() {
             </div>
           ))}
         </div>
-        <div style={{background:"#EDE9DF",border:"1px solid "+C.mist,padding:"9px 14px",marginBottom:36,fontSize:10,color:"#6B5E4A",lineHeight:1.7}}>
+        <div style={{background:"#FFFFFF",border:"1px solid "+C.mist,padding:"9px 14px",marginBottom:36,fontSize:10,color:"#6B5E4A",lineHeight:1.7}}>
           <strong style={{color:C.red}}>RUO Documentation:</strong> COAs support legitimate laboratory research only. They do not constitute FDA approval for any use.
         </div>
 
@@ -1987,7 +1987,7 @@ function LegalPage({ eyebrow, title, updated, intro, sections, note }) {
           </div>
         ))}
         {note && (
-          <div style={{background:"#EDE9DF",border:"1px solid "+C.mist,padding:"14px 18px",fontSize:11,color:"#6B5E4A",lineHeight:1.9}}>
+          <div style={{background:"#FFFFFF",border:"1px solid "+C.mist,padding:"14px 18px",fontSize:11,color:"#6B5E4A",lineHeight:1.9}}>
             {note}
           </div>
         )}
@@ -2168,7 +2168,7 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
           <button type="button" onClick={()=>setOpen(false)} aria-label="Close order" style={{background:"none",border:"none",fontSize:22,color:"rgba(255,255,255,0.85)",cursor:"pointer",lineHeight:1}}>x</button>
         </div>
         <div style={{padding:"10px 22px 0"}}>
-          <div style={{padding:"8px 12px",background:"#EDE9DF",border:"1px solid "+C.mist,fontSize:10,color:"#6B5E4A",lineHeight:1.6}}>
+          <div style={{padding:"8px 12px",background:"#FFFFFF",border:"1px solid "+C.mist,fontSize:10,color:"#6B5E4A",lineHeight:1.6}}>
             <strong style={{color:C.red}}>RUO:</strong> Laboratory research purposes only. Not for human or veterinary use. Not FDA approved. ACH or Zelle payment accepted. Orders held until payment clears.
           </div>
         </div>
@@ -2214,7 +2214,7 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
             const up = unitPriceFor(variant, qty, p.c);
             return (
             <div key={p.id+"-"+variant.id} style={{display:"flex",gap:12,paddingBottom:14,marginBottom:14,borderBottom:"1px solid "+C.mist}}>
-              <div style={{width:54,height:54,background:"#F8F7F3",flexShrink:0,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center"}}>
+              <div style={{width:54,height:54,background:"#FFFFFF",flexShrink:0,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center"}}>
                 <MasterImage file={p.image || masterFileFor(p.c)} alt={p.n} sizes="54px" style={{width:"100%",height:"100%",objectFit:"contain",padding:"4px",boxSizing:"border-box"}}/>
               </div>
               <div style={{flex:1}}>

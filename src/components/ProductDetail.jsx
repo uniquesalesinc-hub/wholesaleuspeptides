@@ -19,7 +19,7 @@ export default function ProductDetail({ product, onBack, onQuote, onAdd }) {
   const contents = variant.contents || product.contents || (product.restored ? "" : `${product.n} is listed at ${variant.s}.`);
 
   return (
-    <article className="product-detail page-pad" style={{ background: "#FAFAFA", padding: "28px 40px 72px" }}>
+    <article className="product-detail page-pad" style={{ background: "#FFFFFF", padding: "28px 40px 72px" }}>
       <button type="button" onClick={onBack} style={{ background: "none", border: "none", color: NAVY, fontWeight: 700, cursor: "pointer", padding: 0, marginBottom: 16 }}>← Wholesale catalog</button>
       <div className="product-detail-grid">
         <div className="product-detail-visual">

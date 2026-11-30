@@ -7,7 +7,7 @@ const NAVY = "#05111F";
 const GOLD = "#C9A84C";
 const STONE = "#4A5562";
 const MIST = "#D4CFC6";
-const OFF = "#F7F6F3";
+const OFF = "#FFFFFF";
 const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 const TYPE_META = {

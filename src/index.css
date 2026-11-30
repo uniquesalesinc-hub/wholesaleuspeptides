@@ -9,7 +9,7 @@
   height: 220px;
   object-fit: contain;
   padding: 3%;
-  background: #F8F7F3;
+  background: #FFFFFF;
   box-sizing: border-box;
 }
 
@@ -161,7 +161,7 @@
 }
 .variant-pill.is-on { background: #05111F; color: #fff; border-color: #05111F; }
 .product-detail-grid { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 36px; align-items: start; }
-.product-detail-visual { background: #F8F7F3; border-radius: 16px; padding: 24px; }
+.product-detail-visual { background: #FFFFFF; border-radius: 16px; padding: 24px; }
 .product-detail-visual img { width: 100%; height: auto; object-fit: contain; }
 @media (max-width: 800px) {
   .product-detail-grid { grid-template-columns: 1fr; }
@@ -397,7 +397,7 @@
 html, body {
   max-width: 100%;
   overflow-x: clip;
-  background: #F7F6F3;
+  background: #FFFFFF;
 }
 
 /* ── NAV — mobile collapse ──────────────────────────────────────────────────── */

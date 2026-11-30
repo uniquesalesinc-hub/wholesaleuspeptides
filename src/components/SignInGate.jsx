@@ -39,12 +39,12 @@ export default function SignInGate({ google, apple, checking, busy, error, onGoo
             <span>I am <b>21 or older</b> and understand all products are sold for <b>laboratory research use only</b>, not for human or veterinary use.</span>
           </label>
           {checking && (
-            <p style={{ background: "#F7F6F3", border: "1px solid #D4CFC6", borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.55 }}>
+            <p style={{ background: "#FFFFFF", border: "1px solid #D4CFC6", borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.55 }}>
               Checking sign-in options…
             </p>
           )}
           {showFallback && (
-            <p role="alert" style={{ background: "#F7F6F3", border: "1px solid #D4CFC6", borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.55 }}>
+            <p role="alert" style={{ background: "#FFFFFF", border: "1px solid #D4CFC6", borderRadius: 10, padding: 12, fontSize: 13, lineHeight: 1.55 }}>
               Google and Apple sign-in is not available right now. Email {SALES_EMAIL} or call {SALES_PHONE}. You can continue to the wholesale site.
             </p>
           )}
