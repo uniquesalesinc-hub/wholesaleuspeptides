@@ -13,7 +13,7 @@ import { DEFAULT_MIN_QTY, CUSTOM_PRODUCTION_MIN_QTY, TIERS, resolveTier, unitPri
 import { formErrorMessage, isEmail, submitWeb3Form, submitWeb3FormData, SALES_EMAIL, SALES_PHONE, SALES_PHONE_TEL, SUPPORT_EMAIL } from "./lib/web3forms";
 import { CATALOG_ROWS, SLUG_REDIRECTS } from "./data/catalogData.js";
 import { RESTORED_ROWS } from "./data/restoredCatalog.js";
-import { supabase } from "./lib/supabaseClient.js";
+import { supabase, checkSupabaseAuth } from "./lib/supabaseClient.js";
 import SignInGate from "./components/SignInGate.jsx";
 import ProductDetail from "./components/ProductDetail.jsx";
 
@@ -173,6 +173,9 @@ function pageIdFromPath(path) {
   if (normalized === "/admin/login") return "adminLogin";
   if (normalized === "/admin/orders") return "adminOrders";
   if (normalized.startsWith("/admin/orders/")) return "adminOrderDetail";
+  // OAuth return paths are not catalog pages. Send them to the homepage
+  // instead of the in-app "Page not found" screen.
+  if (normalized === "/auth/callback" || normalized === "/auth/v1/callback" || normalized === "/auth/v1/authorize") return "home";
   const found = Object.entries(PAGES).find(([, v]) => v.path === normalized);
   return found ? found[0] : "notFound";
 }
@@ -2309,6 +2312,9 @@ export default function App() {
   });
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [authHealth, setAuthHealth] = useState(() => (
+    supabase ? { status: "checking", google: false, apple: false } : { status: "down", google: false, apple: false }
+  ));
   const [cart,  setCart]  = useState([]);
   const [copen, setCopen] = useState(false);
   const [page,  setPageState] = useState(() => pageIdFromPath(window.location.pathname));
@@ -2378,8 +2384,14 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => { live = false; data.subscription.unsubscribe(); };
   }, []);
-  const signIn = async (provider) => {
+  useEffect(() => {
     if (!supabase) return;
+    let live = true;
+    checkSupabaseAuth().then((result) => { if (live) setAuthHealth(result); });
+    return () => { live = false; };
+  }, []);
+  const signIn = async (provider) => {
+    if (!supabase || authHealth.status !== "ready" || !authHealth[provider]) return;
     setAuthBusy(true);
     setAuthError("");
     const { error } = await supabase.auth.signInWithOAuth({
@@ -2512,7 +2524,8 @@ export default function App() {
   }, [page]);
 
   const publicPage = ["privacy", "terms", "disclaimer", "cookies", "orderStatus", "adminLogin", "adminOrders", "adminOrderDetail"].includes(page);
-  const signedIn = !!session || (!supabase && authBypass);
+  const oauthOff = !supabase || authHealth.status === "down";
+  const signedIn = !!session || (oauthOff && authBypass);
   const showGate = authReady && !signedIn && !publicPage;
   const gated = showGate;
 
@@ -2588,7 +2601,9 @@ export default function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       {showGate && (
         <SignInGate
-          configured={!!supabase}
+          google={authHealth.status === "ready" && authHealth.google}
+          apple={authHealth.status === "ready" && authHealth.apple}
+          checking={authHealth.status === "checking"}
           busy={authBusy}
           error={authError}
           onGoogle={() => signIn("google")}
@@ -2596,6 +2611,7 @@ export default function App() {
           onContinue={() => {
             try { sessionStorage.setItem("wsp_auth_bypass", "1"); } catch { /* ignore */ }
             setAuthBypass(true);
+            if (page === "notFound") setPage("home");
           }}
           onOpenLegal={(id) => { setAuthBypass(true); setPage(id); }}
         />
