@@ -560,6 +560,34 @@ function MasterImage({ file, alt, sizes, priority = false, className, style }) {
   );
 }
 
+function UsaFlag() {
+  const stripe = 100 / 13;
+  const cantonW = 76;
+  const cantonH = stripe * 7;
+  const stars = [];
+  for (let row = 0; row < 9; row++) {
+    const count = row % 2 === 0 ? 6 : 5;
+    const y = ((row + 1) * cantonH) / 10;
+    for (let col = 0; col < count; col++) {
+      const x = ((col + (row % 2 === 0 ? 1 : 1.5)) * cantonW) / 7;
+      stars.push([x, y]);
+    }
+  }
+  return (
+    <span className="usa-flag" role="img" aria-label="Made in USA">
+      <svg viewBox="0 0 190 100" width="22" height="12" aria-hidden="true" focusable="false">
+        {Array.from({length: 13}, (_, i) => (
+          <rect key={i} y={i * stripe} width="190" height={stripe + 0.25} fill={i % 2 ? "#FFFFFF" : "#B22234"} />
+        ))}
+        <rect width={cantonW} height={cantonH} fill="#3C3B6E" />
+        {stars.map(([x, y], i) => (
+          <polygon key={i} fill="#FFFFFF" transform={`translate(${x} ${y}) scale(1.7)`} points="0,-1 0.22,-0.31 0.95,-0.31 0.36,0.12 0.59,0.81 0,0.38 -0.59,0.81 -0.36,0.12 -0.95,-0.31 -0.22,-0.31" />
+        ))}
+      </svg>
+    </span>
+  );
+}
+
 function ProductVisual({ name, strength, cat, image }) {
   const file = image || masterFileFor(cat);
   const alt = strength ? `${name}, ${strength}` : name;
@@ -571,6 +599,7 @@ function ProductVisual({ name, strength, cat, image }) {
         sizes="(max-width: 600px) 92vw, (max-width: 1100px) 45vw, 320px"
         className="product-img"
       />
+      <UsaFlag />
       {!image && <div className="product-label-overlay">
         <div className="product-label-name">{name}</div>
         {strength && <div className="product-label-strength">{strength}</div>}
@@ -663,7 +692,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
         {showsPerMilligram(p) && perMilligramLabel(price, variant.s) && (
           <span className="per-mg-badge">{perMilligramLabel(price, variant.s)}</span>
         )}
-        {p.hot===1 && <div style={{position:"absolute",top:9,left:9,background:C.navy,color:C.gold,fontSize:8,fontWeight:700,letterSpacing:2,textTransform:"uppercase",padding:"3px 8px",zIndex:2}}>Top Seller</div>}
+        {p.hot===1 && <div style={{position:"absolute",top:12,left:52,background:C.navy,color:C.gold,fontSize:8,fontWeight:700,letterSpacing:2,textTransform:"uppercase",padding:"3px 8px",zIndex:2}}>Top Seller</div>}
         <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:C.gold,zIndex:2}}/>
       </div>
       <div style={{padding:"22px 20px 26px",flex:1,display:"flex",flexDirection:"column"}}>
