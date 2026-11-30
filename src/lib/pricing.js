@@ -14,7 +14,7 @@ export const TIERS = [
   {id:"T5",lbl:"1000+/SKU",  min:1000,max:null,grp:"wholesale"},
 ];
 
-export const DEFAULT_MIN_QTY = 3;
+export const DEFAULT_MIN_QTY = 5;
 
 // Custom Production is a wholly separate purchasing path from ready-to-ship
 // catalog inventory — our compounders will not manufacture below this
@@ -27,12 +27,10 @@ export const CUSTOM_PRODUCTION_MIN_QTY = 100;
 const STANDARD_PEPTIDE_CATEGORIES = ["Peptides", "GLP", "Blends", "Bio Regulators"];
 export const isStandardPeptideCategory = c => STANDARD_PEPTIDE_CATEGORIES.includes(c);
 
-// 3-4 units: Tier 1 (R1) +20%. 5-9 units: Tier 1 (R1) +15%. 10+: no change —
-// the existing 8-tier ladder already applies at that point.
+// Catalog minimum is 5 units. 5-9 units: Tier 1 (R1) +15%. 10+: no surcharge.
 export function surchargeMultiplier(qty, category) {
   if (!isStandardPeptideCategory(category)) return 1;
   const q = qty || 0;
-  if (q >= 3 && q < 5) return 1.20;
   if (q >= 5 && q < 10) return 1.15;
   return 1;
 }
@@ -85,7 +83,7 @@ export const fmt = n => n != null ? "$" + Number(n).toFixed(2) : "$0.00";
 // A price is only valid for display if it is a finite, positive number.
 // null/undefined/0/NaN all mean "no pricing data" — never render those as $0.
 export const hasPrice = n => typeof n === "number" && Number.isFinite(n) && n > 0;
-export const NO_PRICE_LABEL = "Pricing Available Upon Request";
+export const NO_PRICE_LABEL = "Request pricing";
 
 // Splits a dollar amount into a 50/50 deposit + remaining balance using
 // integer-cent arithmetic, so the two halves always sum back to exactly the
