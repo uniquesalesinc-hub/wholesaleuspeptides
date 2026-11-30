@@ -390,7 +390,7 @@ function groupProducts(flat) {
     const grp = map.get(key);
     if (item.hot === 1) grp.hot = 1;
     if (item.image) grp.image = item.image;
-    grp.variants.push({ id: item.id, s: item.s, R1:item.R1, R2:item.R2, R3:item.R3, T1:item.T1, T2:item.T2, T3:item.T3, T4:item.T4, T5:item.T5, CT1:item.CT1, CT2:item.CT2, CT3:item.CT3, CT4:item.CT4, customTierRanges: item.customTierRanges, exemptFromLargeVolumeReview: item.exemptFromLargeVolumeReview, stockStatus: item.stockStatus, customProductionAvailable: item.customProductionAvailable, contents: item.contents, restored: !!item.restored });
+    grp.variants.push({ id: item.id, s: item.s, R1:item.R1, R2:item.R2, R3:item.R3, T1:item.T1, T2:item.T2, T3:item.T3, T4:item.T4, T5:item.T5, CT1:item.CT1, CT2:item.CT2, CT3:item.CT3, CT4:item.CT4, customTierRanges: item.customTierRanges, waiveSurcharge: item.waiveSurcharge, exemptFromLargeVolumeReview: item.exemptFromLargeVolumeReview, stockStatus: item.stockStatus, customProductionAvailable: item.customProductionAvailable, contents: item.contents, restored: !!item.restored });
   }
   return Array.from(map.values());
 }

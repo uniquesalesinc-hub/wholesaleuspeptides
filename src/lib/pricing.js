@@ -31,7 +31,10 @@ export const isStandardPeptideCategory = c => STANDARD_PEPTIDE_CATEGORIES.includ
 // 5–9 units stay Tier 1 (R1) +15%, and 10+ stays unsurcharged — the same
 // multipliers main uses at every quantity of 5 or more. Do not replace
 // these with another discount formula.
-export function surchargeMultiplier(qty, category) {
+export function surchargeMultiplier(qty, category, variant) {
+  // A stored per-size flag. It does not change the category rule for any
+  // other product.
+  if (variant && variant.waiveSurcharge) return 1;
   if (!isStandardPeptideCategory(category)) return 1;
   const q = qty || 0;
   if (q >= 5 && q < 10) return 1.15;
@@ -69,7 +72,7 @@ export function resolveTier(variant, qty) {
 export function unitPriceFor(variant, qty, category) {
   const tier = resolveTier(variant, qty);
   const base = variant[tier];
-  return base == null ? base : base * surchargeMultiplier(qty, category);
+  return base == null ? base : base * surchargeMultiplier(qty, category, variant);
 }
 
 // The lowest-quantity bracket's price, for the "Starting At" display —
