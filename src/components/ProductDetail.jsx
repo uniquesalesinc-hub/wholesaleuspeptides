@@ -16,7 +16,7 @@ export default function ProductDetail({ product, onBack, onQuote, onAdd }) {
   }
   const variant = product.variants[idx] || product.variants[0];
   const price = unitPriceFor(variant, DEFAULT_MIN_QTY, product.c);
-  const contents = variant.contents || product.contents || `${product.n} is listed at ${variant.s}.`;
+  const contents = variant.contents || product.contents || (product.restored ? "" : `${product.n} is listed at ${variant.s}.`);
 
   return (
     <article className="product-detail page-pad" style={{ background: "#FAFAFA", padding: "28px 40px 72px" }}>
@@ -28,7 +28,7 @@ export default function ProductDetail({ product, onBack, onQuote, onAdd }) {
         <div>
           <div style={{ color: GOLD, fontSize: 12, fontWeight: 800, letterSpacing: "0.14em", textTransform: "uppercase" }}>{product.displayCategory}</div>
           <h1 style={{ fontFamily: "Georgia, serif", fontSize: 40, margin: "8px 0 12px", color: NAVY }}>{product.n}</h1>
-          <p style={{ fontSize: 15, lineHeight: 1.6, color: "#243140" }}>{contents}</p>
+          {contents ? <p style={{ fontSize: 15, lineHeight: 1.6, color: "#243140" }}>{contents}</p> : null}
           <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", margin: "18px 0 8px" }}>Size</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             {product.variants.map((v, i) => (

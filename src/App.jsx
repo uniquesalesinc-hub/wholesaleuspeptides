@@ -12,6 +12,7 @@ import { trackEvent } from "./lib/analytics";
 import { DEFAULT_MIN_QTY, CUSTOM_PRODUCTION_MIN_QTY, TIERS, resolveTier, unitPriceFor, fmt, hasPrice, NO_PRICE_LABEL } from "./lib/pricing";
 import { formErrorMessage, isEmail, submitWeb3Form, submitWeb3FormData, SALES_EMAIL, SALES_PHONE, SALES_PHONE_TEL, SUPPORT_EMAIL } from "./lib/web3forms";
 import { CATALOG_ROWS, SLUG_REDIRECTS } from "./data/catalogData.js";
+import { RESTORED_ROWS } from "./data/restoredCatalog.js";
 import { supabase } from "./lib/supabaseClient.js";
 import SignInGate from "./components/SignInGate.jsx";
 import ProductDetail from "./components/ProductDetail.jsx";
@@ -254,7 +255,7 @@ function upsertCanonical(href) {
 // bar entirely (still reachable via "All" and search) — see CATEGORY_DISPLAY.
 // Every product stays in its natural category — availability is handled at
 // the variant level (see fulfillmentStatus below), not by a separate category.
-const CATS = ["All","Single Peptides","LAP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies"];
+const CATS = ["All","Single Peptides","LAP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies","Peptides","Bio Regulators","Creams"];
 
 // Maps each internal product-data category to the label customers see.
 // This is a display-only mapping — it never changes the underlying `c`
@@ -292,7 +293,7 @@ const CROSS_LISTED_CATEGORIES = {};
 // match) and the homepage quick links (the two combined filters above).
 function matchesCatalogFilter(p, cat) {
   if (cat === "All") return true;
-  if (cat === SPRAYS_CREAMS_CAPSULES) return ["Sprays","Topicals","Capsules"].includes(displayCategory(p));
+  if (cat === SPRAYS_CREAMS_CAPSULES) return ["Sprays","Topicals","Creams","Capsules"].includes(displayCategory(p));
   if (cat === CUSTOM_PRODUCTION_FILTER) return p.variants.some(v => v.stockStatus === "custom_production");
   if (displayCategory(p) === cat) return true;
   const crossListed = CROSS_LISTED_CATEGORIES[p.c];
@@ -361,11 +362,13 @@ const BADGE_STYLE = {
   unspecified:       { background:"rgba(201,168,76,0.1)", border:"1px solid "+C.gold,  color:C.navy },
 };
 
-const P = CATALOG_ROWS;
+const P = CATALOG_ROWS.concat(RESTORED_ROWS);
 function groupProducts(flat) {
   const map = new Map();
   for (const item of flat) {
-    const key = item.n + "|||" + item.c;
+    // Restored main-only SKUs stay on their own card even when a supplier
+    // listing shares the name, so that listing's category and sizes stay put.
+    const key = item.n + "|||" + item.c + (item.restored ? "|||restored" : "");
     if (!map.has(key)) {
       map.set(key, {
         id: item.slug || (item.n.toLowerCase().replace(/[^a-z0-9]+/g,"-") + "-" + item.c.toLowerCase().replace(/[^a-z0-9]+/g,"-")),
@@ -376,12 +379,13 @@ function groupProducts(flat) {
         displayCategory: item.displayCategory,
         description: item.description || "",
         contents: item.contents || "",
+        restored: !!item.restored,
         variants: [],
       });
     }
     const grp = map.get(key);
     if (item.hot === 1) grp.hot = 1;
-    grp.variants.push({ id: item.id, s: item.s, R1:item.R1, R2:item.R2, R3:item.R3, T1:item.T1, T2:item.T2, T3:item.T3, T4:item.T4, T5:item.T5, CT1:item.CT1, CT2:item.CT2, CT3:item.CT3, CT4:item.CT4, customTierRanges: item.customTierRanges, exemptFromLargeVolumeReview: item.exemptFromLargeVolumeReview, stockStatus: item.stockStatus, customProductionAvailable: item.customProductionAvailable, contents: item.contents });
+    grp.variants.push({ id: item.id, s: item.s, R1:item.R1, R2:item.R2, R3:item.R3, T1:item.T1, T2:item.T2, T3:item.T3, T4:item.T4, T5:item.T5, CT1:item.CT1, CT2:item.CT2, CT3:item.CT3, CT4:item.CT4, customTierRanges: item.customTierRanges, exemptFromLargeVolumeReview: item.exemptFromLargeVolumeReview, stockStatus: item.stockStatus, customProductionAvailable: item.customProductionAvailable, contents: item.contents, restored: !!item.restored });
   }
   return Array.from(map.values());
 }
@@ -622,8 +626,8 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
                 <button key={v.id} onClick={()=>setVarIdx(i)} className="btn-polish"
                   style={{padding:"3px 9px 4px",fontSize:10,fontWeight:600,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:1,border:"1px solid "+(selected?(isInStock?C.navy:C.gold):C.mist),background:selected&&isInStock?C.navy:"transparent",color:selected&&isInStock?C.white:C.stone,transition:"all 0.15s"}}>
                   <span>{v.s}</span>
-                  <span style={{fontSize:6.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:selected&&isInStock?"rgba(255,255,255,0.65)":(isInStock?C.green:C.gold)}}>
-                    {vStatus === "in_stock" ? "In Stock" : vStatus === "unspecified" ? "Confirm" : vStatus === "unavailable" ? "Unavailable" : "Custom"}
+                  <span style={{fontSize:6.5,fontWeight:700,letterSpacing:0.6,textTransform:(v.restored && vStatus === "custom_production") ? "none" : "uppercase",color:selected&&isInStock?"rgba(255,255,255,0.65)":(isInStock?C.green:C.gold)}}>
+                    {vStatus === "in_stock" ? "In Stock" : vStatus === "unspecified" ? "Confirm" : vStatus === "unavailable" ? "Unavailable" : (v.restored ? "Custom Production" : "Custom")}
                   </span>
                 </button>
               );
@@ -634,7 +638,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
           <div style={{fontSize:11,color:C.stone,marginBottom:14}}>{variant.s}</div>
         )}
         <div style={{marginBottom:14}}>
-          <span style={{display:"inline-block",padding:"3px 9px",fontSize:8,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",...BADGE_STYLE[fState]}}>{meta.badge}</span>
+          <span style={{display:"inline-block",padding:"3px 9px",fontSize:8,fontWeight:700,letterSpacing:1.5,textTransform:(variant.restored && fState === "custom_production") ? "none" : "uppercase",...BADGE_STYLE[fState]}}>{meta.badge}</span>
         </div>
         {showPricing && (partnerUnlocked ? (
           <div style={{marginBottom:14}}>
@@ -669,7 +673,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
         ))}
         {fState === "custom_production" ? (
           <div style={{background:C.navy,border:"1px solid "+C.gold,padding:"14px",marginBottom:16}}>
-            <div style={{fontSize:8,letterSpacing:1.5,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:6}}>Custom Production</div>
+            <div style={{fontSize:8,letterSpacing:1.5,color:C.gold,textTransform:variant.restored?"none":"uppercase",fontWeight:700,marginBottom:6}}>Custom Production</div>
             <div style={{fontSize:14,fontWeight:800,color:C.white,marginBottom:8}}>100 Unit Minimum</div>
             <p style={{fontSize:10,color:"rgba(255,255,255,0.55)",lineHeight:1.6,marginBottom:10}}>{meta.message}</p>
             <div style={{display:"flex",flexDirection:"column",gap:5}}>
