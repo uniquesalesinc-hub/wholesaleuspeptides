@@ -258,7 +258,7 @@ function upsertCanonical(href) {
 // bar entirely (still reachable via "All" and search) — see CATEGORY_DISPLAY.
 // Every product stays in its natural category — availability is handled at
 // the variant level (see fulfillmentStatus below), not by a separate category.
-const CATS = ["All","Single Peptides","LAP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies","Peptides","Bio Regulators","Creams"];
+const CATS = ["All","Single Peptides","WP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies","Peptides","Bio Regulators","Creams"];
 
 // Maps each internal product-data category to the label customers see.
 // This is a display-only mapping — it never changes the underlying `c`
@@ -1122,7 +1122,7 @@ function HomeSections({ setPage, goToCatalogCategory }) {
     {label:"Single Peptides",              desc:"Lyophilized research vials. Select the listed strength.", cta:"View peptides", filter:"Single Peptides"},
     {label:"Bioregulators",                desc:"Short-chain bioregulators supplied as lyophilized powder.", cta:"View bioregulators", filter:"Bioregulators"},
     {label:"Sprays, Topicals & Capsules",  desc:"Sprays, topicals, and capsules with the contained amounts listed on each product.", cta:"View formats", filter:SPRAYS_CREAMS_CAPSULES},
-    {label:"LAP Research",                 desc:"LAP-1 (S), LAP-2 (T), LAP-3 (R), and Cagrilintide.", cta:"View LAP research", filter:"LAP Research"},
+    {label:"WP Research",                 desc:"WP-1 (S), WP-2 (T), WP-3 (R), and Cagrilintide.", cta:"View WP research", filter:"WP Research"},
   ];
   const featured = [
     {n:"WP-1(S)", s:"5mg – 20mg", c:"GLP"},
