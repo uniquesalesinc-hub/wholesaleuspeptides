@@ -634,7 +634,10 @@ function perMilligramLabel(price, size) {
   if (!hasPrice(price)) return "";
   const mg = totalMilligrams(size);
   if (!mg) return "";
-  return "$" + (price / mg).toFixed(2) + "/mg";
+  // Divide the same two-decimal unit price the card shows, then round half up.
+  const shown = Math.round((price + Number.EPSILON) * 100) / 100;
+  const perMg = Math.round((shown / mg) * 100 + 1e-8) / 100;
+  return "$" + perMg.toFixed(2) + "/mg";
 }
 
 // ── PRODUCT CARD ──────────────────────────────────────────────────────────────
