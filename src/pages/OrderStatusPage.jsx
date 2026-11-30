@@ -1,27 +1,34 @@
 import { useEffect, useState } from "react";
 import { STATUS_LABELS, STATUS_CUSTOMER_MESSAGE } from "../lib/orderStatus";
 
-const NAVY = "#05111F", GOLD = "#C9A84C", STONE = "#8A8680", MIST = "#D4CFC6", OFF = "#F7F6F3";
+const NAVY = "#05111F", GOLD = "#C9A84C", STONE = "#4A5562", MIST = "#D4CFC6", OFF = "#F7F6F3";
 const fmt = (n) => (n != null ? "$" + Number(n).toFixed(2) : "—");
 
 function tokenFromPath() {
-  const parts = window.location.pathname.split("/").filter(Boolean); // ["order",":token"]
-  return parts[1];
+  const parts = window.location.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
+  return parts[0] === "order" ? (parts[1] || "") : "";
 }
 
 export default function OrderStatusPage() {
   const [order, setOrder] = useState(null);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const token = tokenFromPath();
+    if (!token) {
+      setError("This order link is incomplete. Open the link from your confirmation, or contact the wholesale team.");
+      setLoading(false);
+      return;
+    }
     fetch(`/api/custom-orders/lookup?token=${encodeURIComponent(token)}`)
       .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
       .then(({ ok, d }) => {
         if (!ok) throw new Error(d.error || "not_found");
         setOrder(d.order);
       })
-      .catch(() => setError("We couldn't find that order. Please check your link or contact our wholesale team."));
+      .catch(() => setError("We couldn't find that order. Please check your link or contact our wholesale team."))
+      .finally(() => setLoading(false));
   }, []);
 
   const mailtoHref = order
@@ -29,13 +36,14 @@ export default function OrderStatusPage() {
     : "#";
 
   return (
-    <div style={{ fontFamily: "'Inter',sans-serif", minHeight: "100vh", background: OFF }}>
+    <div style={{ fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', minHeight: "100vh", background: OFF }}>
       <div style={{ background: NAVY, padding: "40px 24px", textAlign: "center" }}>
         <div style={{ fontSize: 9, letterSpacing: 3, color: GOLD, textTransform: "uppercase", fontWeight: 700 }}>WholesaleUSPeptides.com</div>
         <div style={{ fontSize: 24, color: "#fff", fontFamily: "Georgia,serif", fontWeight: 800, marginTop: 8 }}>Order Status</div>
       </div>
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "32px 20px" }}>
-        {error && <div style={{ textAlign: "center", color: STONE, fontSize: 13 }}>{error}</div>}
+        {loading && !error && <div style={{ textAlign: "center", color: "#3E4650", fontSize: 14 }}>Loading order…</div>}
+        {error && <div style={{ textAlign: "center", color: "#3E4650", fontSize: 14, lineHeight: 1.6 }}>{error}</div>}
         {order && (
           <>
             <div style={{ background: "#fff", border: "1px solid " + MIST, padding: 24, marginBottom: 20 }}>

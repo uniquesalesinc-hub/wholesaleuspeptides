@@ -30,7 +30,13 @@ export default async function handler(req, res) {
   const unitPrice = b.unitPrice != null ? Number(b.unitPrice) : null;
   const orderSubtotal = unitPrice != null ? Math.round(unitPrice * quantity * 100) / 100 : null;
 
-  const supabase = getSupabaseAdmin();
+  let supabase;
+  try {
+    supabase = getSupabaseAdmin();
+  } catch (err) {
+    console.error("Custom order storage is not configured.");
+    return res.status(503).json({ error: "unavailable" });
+  }
   const { data: order, error } = await supabase
     .from("custom_orders")
     .insert({

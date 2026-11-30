@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabaseClient";
 import { listOrders } from "../lib/adminApi";
 import { STATUS_LABELS } from "../lib/orderStatus";
 
-const NAVY = "#05111F", GOLD = "#C9A84C", STONE = "#8A8680", MIST = "#D4CFC6", OFF = "#F7F6F3";
+const NAVY = "#05111F", GOLD = "#C9A84C", STONE = "#4A5562", MIST = "#D4CFC6", OFF = "#F7F6F3";
 const fmt = (n) => (n != null ? "$" + Number(n).toFixed(2) : "—");
 
 export default function AdminOrdersListPage() {
@@ -25,14 +25,14 @@ export default function AdminOrdersListPage() {
   }, [session]);
 
   if (!supabase || error) {
-    return <div style={{ padding: 40, fontFamily: "'Inter',sans-serif", color: "#8B2E2E" }}>{error}</div>;
+    return <div style={{ padding: 40, fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', color: "#8B2E2E" }}>{error}</div>;
   }
   if (session === undefined || (session && orders === null)) {
-    return <div style={{ padding: 40, fontFamily: "'Inter',sans-serif", color: STONE }}>Loading…</div>;
+    return <div style={{ padding: 40, fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', color: STONE }}>Loading…</div>;
   }
 
   return (
-    <div style={{ fontFamily: "'Inter',sans-serif", minHeight: "100vh", background: OFF }}>
+    <div style={{ fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', minHeight: "100vh", background: OFF }}>
       <div style={{ background: NAVY, padding: "24px 32px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
           <div style={{ fontSize: 9, letterSpacing: 2, color: GOLD, textTransform: "uppercase", fontWeight: 700 }}>Admin</div>

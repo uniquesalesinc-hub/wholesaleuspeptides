@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabaseClient";
 import { getOrder, runOrderAction } from "../lib/adminApi";
 import { ACTIONS, STATUS_LABELS } from "../lib/orderStatus";
 
-const NAVY = "#05111F", GOLD = "#C9A84C", STONE = "#8A8680", MIST = "#D4CFC6", OFF = "#F7F6F3";
+const NAVY = "#05111F", GOLD = "#C9A84C", STONE = "#4A5562", MIST = "#D4CFC6", OFF = "#F7F6F3";
 const fmt = (n) => (n != null ? "$" + Number(n).toFixed(2) : "—");
 
 function orderIdFromPath() {
@@ -57,17 +57,17 @@ export default function AdminOrderDetailPage() {
   };
 
   if (!supabase || (error && !order)) {
-    return <div style={{ padding: 40, fontFamily: "'Inter',sans-serif", color: "#8B2E2E" }}>{error}</div>;
+    return <div style={{ padding: 40, fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', color: "#8B2E2E" }}>{error}</div>;
   }
   if (session === undefined || (!order && !error)) {
-    return <div style={{ padding: 40, fontFamily: "'Inter',sans-serif", color: STONE }}>Loading…</div>;
+    return <div style={{ padding: 40, fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', color: STONE }}>Loading…</div>;
   }
 
   const availableActions = Object.entries(ACTIONS).filter(([, def]) => def.fromStatus === order.status);
   const needsTestingPrice = order.status === "REQUEST_SUBMITTED" && order.testing_option !== "none" && order.testing_price == null;
 
   return (
-    <div style={{ fontFamily: "'Inter',sans-serif", minHeight: "100vh", background: OFF }}>
+    <div style={{ fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', minHeight: "100vh", background: OFF }}>
       <div style={{ background: NAVY, padding: "24px 32px" }}>
         <a href="/admin/orders" style={{ color: GOLD, fontSize: 10, textTransform: "uppercase", letterSpacing: 1, textDecoration: "none" }}>← All Orders</a>
         <div style={{ fontSize: 22, color: "#fff", fontFamily: "Georgia,serif", fontWeight: 800, marginTop: 8 }}>{order.order_number}</div>

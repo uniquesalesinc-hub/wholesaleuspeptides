@@ -11,7 +11,13 @@ export default async function handler(req, res) {
   const token = req.query.token;
   if (!token) return res.status(400).json({ error: "missing_token" });
 
-  const supabase = getSupabaseAdmin();
+  let supabase;
+  try {
+    supabase = getSupabaseAdmin();
+  } catch (err) {
+    console.error("Order lookup storage is not configured.");
+    return res.status(503).json({ error: "unavailable" });
+  }
   const { data: order, error } = await supabase
     .from("custom_orders")
     .select(

@@ -1,17 +1,14 @@
 import { useState, useEffect } from "react";
 import { trackEvent } from "../lib/analytics";
 import { DEFAULT_MIN_QTY, CUSTOM_PRODUCTION_MIN_QTY, resolveTier, hasPrice, fmt, splitDeposit } from "../lib/pricing";
+import { formErrorMessage, isEmail, submitWeb3Form } from "../lib/web3forms";
 
 const NAVY = "#05111F";
 const GOLD = "#C9A84C";
-const STONE = "#8A8680";
+const STONE = "#4A5562";
 const MIST = "#D4CFC6";
 const OFF = "#F7F6F3";
-
-// Web3Forms access key. Replace VITE_WEB3FORMS_ACCESS_KEY in your environment
-// (.env / Vercel project settings) with a real key registered to
-// support@wholesaleuspeptides.com before launch — see .env.example.
-const WEB3FORMS_ACCESS_KEY = import.meta.env.VITE_WEB3FORMS_ACCESS_KEY;
+const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 const TYPE_META = {
   custom_production: {
@@ -67,49 +64,36 @@ async function createCustomOrder(context, form, qty, testing, pricing) {
 
 async function submitConsultationRequest(type, context, form, qty, pricing, testing) {
   const meta = TYPE_META[type] || TYPE_META.custom_production;
-  try {
-    await fetch("https://api.web3forms.com/submit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        access_key: WEB3FORMS_ACCESS_KEY,
-        subject: meta.subject,
-        from_name: "WholesaleUSPeptides.com — " + meta.title,
-        email: "support@wholesaleuspeptides.com",
-        request_type: meta.subject,
-        product: context.productName,
-        strength: context.strength,
-        requested_quantity: qty,
-        name: form.name,
-        company: form.company,
-        business_email: form.email,
-        phone: form.phone || "Not provided",
-        message: form.message || "Not provided",
-        // Estimate only — pricing.js's resolveTier() against the product's
-        // existing tier data, same logic the catalog/cart use. Final pricing
-        // is confirmed by the wholesale team before the order is accepted.
-        ...(pricing ? {
-          estimated_unit_price: fmt(pricing.unitPrice),
-          estimated_order_total: fmt(pricing.orderTotal),
-          estimated_deposit: fmt(pricing.deposit),
-          estimated_remaining_balance: fmt(pricing.remaining),
-        } : {}),
-        ...(type === "custom_production" ? { testing_option: TESTING_OPTIONS[testing] } : {}),
-      }),
-    });
-  } catch (err) {
-    // Best-effort delivery — confirmation shows regardless so a visitor's
-    // submission is never blocked by an email-delivery failure.
-    console.error("Consultation request submission failed:", err);
-  }
+  await submitWeb3Form({
+    subject: meta.subject,
+    from_name: "WholesaleUSPeptides.com — " + meta.title,
+    email: "support@wholesaleuspeptides.com",
+    replyto: form.email,
+    request_type: meta.subject,
+    product: context.productName,
+    strength: context.strength,
+    requested_quantity: qty,
+    name: form.name,
+    company: form.company,
+    business_email: form.email,
+    phone: form.phone || "Not provided",
+    message: form.message || "Not provided",
+    ...(pricing ? {
+      estimated_unit_price: fmt(pricing.unitPrice),
+      estimated_order_total: fmt(pricing.orderTotal),
+      estimated_deposit: fmt(pricing.deposit),
+      estimated_remaining_balance: fmt(pricing.remaining),
+    } : {}),
+    ...(type === "custom_production" ? { testing_option: TESTING_OPTIONS[testing] } : {}),
+  });
 }
 
 function Field({ label, children }) {
   return (
-    <div style={{ marginBottom: 13 }}>
-      <div style={{ fontSize: 9, letterSpacing: 1.5, color: STONE, textTransform: "uppercase", fontWeight: 700, marginBottom: 4 }}>{label}</div>
+    <label style={{ display: "block", marginBottom: 13 }}>
+      <span style={{ display: "block", fontSize: 11, letterSpacing: 1.2, color: STONE, textTransform: "uppercase", fontWeight: 700, marginBottom: 4 }}>{label}</span>
       {children}
-    </div>
+    </label>
   );
 }
 
@@ -118,11 +102,11 @@ const inputStyle = {
   padding: "10px 12px",
   border: "1px solid " + MIST,
   background: "#fff",
-  fontSize: 13,
+  fontSize: 16,
   color: NAVY,
   outline: "none",
   boxSizing: "border-box",
-  fontFamily: "'Inter',sans-serif",
+  fontFamily: FONT,
 };
 
 const EMPTY_FORM = { name: "", company: "", email: "", phone: "", message: "" };
@@ -134,10 +118,11 @@ export default function ConsultationModal({ open, onClose, context }) {
   const [qty, setQty] = useState(DEFAULT_MIN_QTY);
   const [testing, setTesting] = useState("none");
   const [orderResult, setOrderResult] = useState(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     if (open) {
-      setForm(EMPTY_FORM); setSent(false); setTesting("none"); setOrderResult(null);
+      setForm(EMPTY_FORM); setSent(false); setTesting("none"); setOrderResult(null); setError("");
       const floor = context?.type === "custom_production" ? CUSTOM_PRODUCTION_MIN_QTY : DEFAULT_MIN_QTY;
       setQty(context?.qty || floor);
     }
@@ -164,44 +149,50 @@ export default function ConsultationModal({ open, onClose, context }) {
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const qtyFloor = isCustomProduction ? CUSTOM_PRODUCTION_MIN_QTY : DEFAULT_MIN_QTY;
   const setQtyClamped = (v) => setQty(Math.max(qtyFloor, parseInt(v, 10) || qtyFloor));
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email);
-  const canSubmit = form.name.trim() && form.company.trim() && emailValid && !submitting;
+  const canSubmit = form.name.trim() && form.company.trim() && isEmail(form.email) && !submitting;
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e) => {
+    e.preventDefault();
     if (!canSubmit) return;
     setSubmitting(true);
-    await submitConsultationRequest(context.type, context, form, qty, pricing, testing);
-    if (isCustomProduction) {
-      const created = await createCustomOrder(context, form, qty, testing, pricing);
-      if (created) setOrderResult(created);
+    setError("");
+    try {
+      await submitConsultationRequest(context.type, context, form, qty, pricing, testing);
+      if (isCustomProduction) {
+        const created = await createCustomOrder(context, form, qty, testing, pricing);
+        if (created) setOrderResult(created);
+      }
+      setSent(true);
+      trackEvent(context.type === "custom_production" ? "custom_production_requested" : "large_volume_order_requested", {
+        product: context.productName, strength: context.strength, qty, ...(isCustomProduction ? { testing } : {}),
+      });
+    } catch (err) {
+      setError(formErrorMessage(err));
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
-    setSent(true);
-    trackEvent(context.type === "custom_production" ? "custom_production_requested" : "large_volume_order_requested", {
-      product: context.productName, strength: context.strength, qty, ...(isCustomProduction ? { testing } : {}),
-    });
   };
 
   return (
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(3,13,24,0.72)", zIndex: 950 }} />
-      <div style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "92%", maxWidth: 460, maxHeight: "88vh", overflowY: "auto", background: "#fff", zIndex: 960, fontFamily: "'Inter',sans-serif", boxShadow: "0 24px 60px rgba(0,0,0,0.35)" }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="consult-modal-title" style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "92%", maxWidth: 460, maxHeight: "88vh", overflowY: "auto", background: "#fff", zIndex: 960, fontFamily: FONT, boxShadow: "0 24px 60px rgba(0,0,0,0.35)" }}>
         <div style={{ background: NAVY, padding: "20px 26px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid " + GOLD }}>
           <div>
             <div style={{ fontSize: 9, letterSpacing: 3, color: GOLD, textTransform: "uppercase", fontWeight: 700, marginBottom: 6 }}>
               {sent ? "Request Received" : meta.eyebrow}
             </div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "#fff", fontFamily: "Georgia,serif", lineHeight: 1.3 }}>
+            <div id="consult-modal-title" style={{ fontSize: 18, fontWeight: 800, color: "#fff", fontFamily: "Georgia,serif", lineHeight: 1.3 }}>
               {sent ? "Thank You" : meta.title}
             </div>
           </div>
-          <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 22, color: "rgba(255,255,255,0.4)", cursor: "pointer", lineHeight: 1 }}>×</button>
+          <button type="button" onClick={onClose} aria-label="Close" style={{ background: "none", border: "none", fontSize: 22, color: "rgba(255,255,255,0.85)", cursor: "pointer", lineHeight: 1 }}>×</button>
         </div>
 
         <div style={{ padding: "24px 26px 28px" }}>
           {!sent ? (
-            <>
-              <p style={{ fontSize: 12, color: STONE, lineHeight: 1.8, marginBottom: 16 }}>{meta.intro}</p>
+            <form onSubmit={handleSubmit}>
+              <p style={{ fontSize: 13, color: STONE, lineHeight: 1.7, marginBottom: 16 }}>{meta.intro}</p>
               <div style={{ background: OFF, border: "1px solid " + MIST, padding: "12px 14px", marginBottom: isCustomProduction ? 12 : 18 }}>
                 <div style={{ fontSize: 9, letterSpacing: 1.5, color: STONE, textTransform: "uppercase", fontWeight: 700, marginBottom: 6 }}>Your Request</div>
                 {[["Product", context.productName], ["Strength", context.strength]].map(([k, v]) => (
@@ -292,11 +283,12 @@ export default function ConsultationModal({ open, onClose, context }) {
               <Field label="Additional Message (Optional)">
                 <textarea style={{ ...inputStyle, height: 64, resize: "vertical" }} value={form.message} onChange={(e) => set("message", e.target.value)} placeholder="Anything else we should know?" />
               </Field>
-              <button onClick={handleSubmit} disabled={!canSubmit} className="btn-polish"
-                style={{ width: "100%", marginTop: 8, padding: "13px 0", background: canSubmit ? GOLD : "#D8D2C6", border: "none", color: NAVY, fontSize: 11, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", cursor: canSubmit ? "pointer" : "not-allowed" }}>
+              {error && <p role="alert" style={{ fontSize: 13, color: "#8B2E2E", lineHeight: 1.6 }}>{error}</p>}
+              <button type="submit" disabled={!canSubmit} className="btn-polish"
+                style={{ width: "100%", marginTop: 8, padding: "13px 0", background: canSubmit ? GOLD : "#D8D2C6", border: "none", color: NAVY, fontSize: 12, fontWeight: 800, letterSpacing: 1.4, textTransform: "uppercase", cursor: canSubmit ? "pointer" : "not-allowed" }}>
                 {submitting ? "Submitting..." : meta.title}
               </button>
-            </>
+            </form>
           ) : (
             <>
               <p style={{ fontSize: 12, color: STONE, lineHeight: 1.8 }}>

@@ -21,13 +21,15 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: NAVY, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Inter',sans-serif" }}>
-      <form onSubmit={handleSubmit} style={{ background: "#fff", padding: "36px 32px", width: 360, boxShadow: "0 24px 60px rgba(0,0,0,0.35)" }}>
+    <div style={{ minHeight: "100vh", background: NAVY, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif' }}>
+      <form onSubmit={handleSubmit} style={{ background: "#fff", padding: "36px 24px", width: "min(360px, calc(100% - 32px))", boxSizing: "border-box", boxShadow: "0 24px 60px rgba(0,0,0,0.35)" }}>
         <div style={{ fontSize: 10, letterSpacing: 2, color: GOLD, textTransform: "uppercase", fontWeight: 700, marginBottom: 6 }}>WholesaleUSPeptides.com</div>
         <div style={{ fontSize: 20, fontWeight: 800, color: NAVY, fontFamily: "Georgia,serif", marginBottom: 20 }}>Admin Sign In</div>
-        <input type="email" autoComplete="username" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)}
+        <label htmlFor="admin-email" style={{ display: "block", fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Email</label>
+        <input id="admin-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)}
           style={{ width: "100%", padding: "10px 12px", border: "1px solid " + MIST, marginBottom: 12, fontSize: 13, boxSizing: "border-box" }} />
-        <input type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)}
+        <label htmlFor="admin-password" style={{ display: "block", fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Password</label>
+        <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
           style={{ width: "100%", padding: "10px 12px", border: "1px solid " + MIST, marginBottom: 16, fontSize: 13, boxSizing: "border-box" }} />
         {error && <div style={{ color: "#8B2E2E", fontSize: 12, marginBottom: 12 }}>{error}</div>}
         <button type="submit" disabled={submitting} className="btn-polish"

@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /order
 
-Sitemap: https://wholesaleuspeptides.com/sitemap.xml
+Sitemap: https://www.wholesaleuspeptides.com/sitemap.xml

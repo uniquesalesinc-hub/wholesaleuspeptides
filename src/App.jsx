@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import TrustBanner from "./components/TrustBanner.jsx";
 import PartnerAccessModal from "./components/PartnerAccessModal.jsx";
-import ContactModal from "./components/ContactModal.jsx";
+import ContactModal, { ContactForm } from "./components/ContactModal.jsx";
 import QuoteRequestModal from "./components/QuoteRequestModal.jsx";
 import ConsultationModal from "./components/ConsultationModal.jsx";
 import OrderStatusPage from "./pages/OrderStatusPage.jsx";
@@ -10,13 +10,11 @@ import AdminOrdersListPage from "./pages/AdminOrdersListPage.jsx";
 import AdminOrderDetailPage from "./pages/AdminOrderDetailPage.jsx";
 import { trackEvent } from "./lib/analytics";
 import { DEFAULT_MIN_QTY, CUSTOM_PRODUCTION_MIN_QTY, TIERS, resolveTier, unitPriceFor, fmt, hasPrice, NO_PRICE_LABEL } from "./lib/pricing";
+import { formErrorMessage, isEmail, submitWeb3Form, submitWeb3FormData, SALES_EMAIL, SALES_PHONE, SALES_PHONE_TEL, SUPPORT_EMAIL } from "./lib/web3forms";
+
+const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 const PARTNER_ACCESS_KEY = "wsp_partner_access";
-
-// Web3Forms access key. Replace VITE_WEB3FORMS_ACCESS_KEY in your environment
-// (.env / Vercel project settings) with a real key registered to
-// support@wholesaleuspeptides.com before launch — see .env.example.
-const WEB3FORMS_ACCESS_KEY = import.meta.env.VITE_WEB3FORMS_ACCESS_KEY;
 
 const EMPTY_ORDER_CONTACT = { name: "", company: "", email: "", phone: "" };
 
@@ -29,7 +27,7 @@ const cartInputStyle = {
   color: "#05111F",
   outline: "none",
   boxSizing: "border-box",
-  fontFamily: "'Inter',sans-serif",
+  fontFamily: FONT,
 };
 
 // Builds the full order payload (customer contact + every line item's
@@ -44,43 +42,31 @@ async function submitOrderRequest(cart, total, units, contact) {
     return `${p.n} — ${variant.s} — Qty ${qty} — Tier ${tier} — ${fmt(unitPrice)}/unit — Line Total ${fmt(lineTotal)}`;
   }).join("\n");
 
-  const res = await fetch("https://api.web3forms.com/submit", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({
-      access_key: WEB3FORMS_ACCESS_KEY,
-      subject: "New Wholesale Order Submission",
-      from_name: "WholesaleUSPeptides.com — Wholesale Order",
-      email: "support@wholesaleuspeptides.com",
-      request_type: "New Wholesale Order Submission",
-      name: contact.name,
-      company: contact.company,
-      business_email: contact.email,
-      phone: contact.phone || "Not provided",
-      total_units: units,
-      order_items: orderItems,
-      order_total: fmt(total),
-      payment_due: fmt(total),
-      payment_terms: "In-stock order — 100% due in full before fulfillment",
-    }),
+  return submitWeb3Form({
+    subject: "New Wholesale Order Submission",
+    from_name: "WholesaleUSPeptides.com — Wholesale Order",
+    email: SUPPORT_EMAIL,
+    replyto: contact.email,
+    request_type: "New Wholesale Order Submission",
+    name: contact.name,
+    company: contact.company,
+    business_email: contact.email,
+    phone: contact.phone || "Not provided",
+    total_units: units,
+    order_items: orderItems,
+    order_total: fmt(total),
+    payment_due: fmt(total),
+    payment_terms: "In-stock order — 100% due in full before fulfillment",
   });
-
-  let data = null;
-  try { data = await res.json(); } catch { /* non-JSON response falls through to the failure branch below */ }
-
-  if (!res.ok || !data || data.success !== true) {
-    throw new Error((data && data.message) || "Web3Forms submission failed");
-  }
-  return data;
 }
 
 const C = {
   navy:"#05111F", navy2:"#0A1E30", gold:"#C9A84C",
   white:"#FFFFFF", off:"#F7F6F3", mist:"#D4CFC6",
-  stone:"#8A8680", ink:"#1C2B3A", red:"#8B2E2E", green:"#2E6B4A",
+  stone:"#4A5562", ink:"#1C2B3A", red:"#8B2E2E", green:"#2E6B4A",
 };
 
-const SITE_URL = "https://wholesaleuspeptides.com";
+const SITE_URL = "https://www.wholesaleuspeptides.com";
 
 const PAGES = {
   home: {
@@ -128,6 +114,16 @@ const PAGES = {
     seoTitle: "Cookie Policy | WholesaleUSPeptides.com",
     description: "How WholesaleUSPeptides.com uses analytics, functional, and preference cookies across the wholesale manufacturing platform.",
   },
+  contact: {
+    path: "/contact", title: "Contact",
+    seoTitle: "Contact Wholesale Sales",
+    description: "Contact WholesaleUSPeptides.com about bulk orders, white label manufacturing, and batch documentation. Sales email and phone are listed on this page.",
+  },
+  notFound: {
+    path: null, title: "Page Not Found",
+    seoTitle: "Page Not Found",
+    description: "That page is not on WholesaleUSPeptides.com.",
+  },
   // Dynamic routes (order token / admin order id) — the exact `path`
   // below is only used for document.title/meta bookkeeping, never for
   // routing lookups. These pages are only ever reached by a direct URL
@@ -156,13 +152,20 @@ const PAGES = {
   },
 };
 
+function normalizePath(path) {
+  if (!path) return "/";
+  if (path.length > 1 && path.endsWith("/")) return path.replace(/\/+$/, "") || "/";
+  return path;
+}
+
 function pageIdFromPath(path) {
-  if (path.startsWith("/order/")) return "orderStatus";
-  if (path === "/admin/login") return "adminLogin";
-  if (path === "/admin/orders") return "adminOrders";
-  if (path.startsWith("/admin/orders/")) return "adminOrderDetail";
-  const found = Object.entries(PAGES).find(([, v]) => v.path === path);
-  return found ? found[0] : "home";
+  const normalized = normalizePath(path);
+  if (normalized === "/order" || normalized.startsWith("/order/")) return "orderStatus";
+  if (normalized === "/admin/login") return "adminLogin";
+  if (normalized === "/admin/orders") return "adminOrders";
+  if (normalized.startsWith("/admin/orders/")) return "adminOrderDetail";
+  const found = Object.entries(PAGES).find(([, v]) => v.path === normalized);
+  return found ? found[0] : "notFound";
 }
 
 function upsertMeta(attr, value, content) {
@@ -173,6 +176,59 @@ function upsertMeta(attr, value, content) {
     document.head.appendChild(el);
   }
   el.setAttribute("content", content);
+}
+
+function upsertJsonLd(id, data) {
+  let el = document.getElementById(id);
+  if (!data) {
+    if (el) el.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement("script");
+    el.type = "application/ld+json";
+    el.id = id;
+    document.head.appendChild(el);
+  }
+  el.textContent = JSON.stringify(data);
+}
+
+function catalogJsonLd() {
+  const itemListElement = GROUPED.map((p, index) => {
+    const variant = p.variants.find((v) => fulfillmentStatus(v) === "in_stock") || p.variants[0];
+    const price = unitPriceFor(variant, DEFAULT_MIN_QTY, p.c);
+    const status = fulfillmentStatus(variant);
+    const item = {
+      "@type": "Product",
+      name: variant && variant.s ? `${p.n} (${variant.s})` : p.n,
+      sku: String(variant.id),
+      category: displayCategory(p),
+      description: "Research use only. Not for human or veterinary use. Supplied to qualified wholesale buyers.",
+      image: SITE_URL + masterAssetFor(p.c),
+      brand: { "@type": "Brand", name: "WholesaleUSPeptides.com" },
+    };
+    if (hasPrice(price)) {
+      const offer = {
+        "@type": "Offer",
+        priceCurrency: "USD",
+        price: Number(price).toFixed(2),
+        url: SITE_URL + "/catalog",
+      };
+      if (status === "in_stock") offer.availability = "https://schema.org/InStock";
+      else if (status === "custom_production") offer.availability = "https://schema.org/PreOrder";
+      else if (status === "unavailable") offer.availability = "https://schema.org/OutOfStock";
+      item.offers = offer;
+    }
+    return { "@type": "ListItem", position: index + 1, item };
+  });
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: "Wholesale research compound catalog",
+    url: SITE_URL + "/catalog",
+    numberOfItems: itemListElement.length,
+    itemListElement,
+  };
 }
 
 function upsertCanonical(href) {
@@ -248,7 +304,8 @@ function matchesCatalogFilter(p, cat) {
 const LARGE_VOLUME_THRESHOLD = 300;
 
 function fulfillmentStatus(variant) {
-  if (!variant || !variant.stockStatus || variant.stockStatus === "in_stock") return "in_stock";
+  if (!variant || !variant.stockStatus) return "unspecified";
+  if (variant.stockStatus === "in_stock") return "in_stock";
   return variant.customProductionAvailable ? "custom_production" : "unavailable";
 }
 
@@ -283,6 +340,11 @@ const FULFILLMENT_META = {
     badge: "Unavailable",
     message: "This strength is not currently available.",
   },
+  unspecified: {
+    badge: "Availability not confirmed",
+    message: "Stock status has not been entered for this configuration. Pricing below is from the catalog. Confirm availability with the wholesale team before ordering.",
+    cta: "Request Availability",
+  },
 };
 
 const BADGE_STYLE = {
@@ -290,6 +352,7 @@ const BADGE_STYLE = {
   large_volume:      { background:"rgba(201,168,76,0.1)", border:"1px solid "+C.gold,  color:C.navy },
   custom_production: { background:C.navy,                 border:"1px solid "+C.gold,  color:C.gold },
   unavailable:       { background:C.off,                  border:"1px solid "+C.mist,  color:C.stone },
+  unspecified:       { background:"rgba(201,168,76,0.1)", border:"1px solid "+C.gold,  color:C.navy },
 };
 
 const P = [
@@ -467,9 +530,9 @@ function withReconWaterPositioned(rows, cat) {
   return reordered;
 }
 
-function Hero({ setPage }) {
+function Hero({ setPage, onRequestQuote }) {
   return (
-    <div style={{background:C.navy,padding:"88px 40px 72px",position:"relative",overflow:"hidden"}}>
+    <div className="hero-pad" style={{background:C.navy,padding:"88px 40px 72px",position:"relative",overflow:"hidden"}}>
       {/* Subtle flag-inspired vertical stripes — elegant, not patriotic */}
       <div style={{position:"absolute",top:0,right:0,bottom:0,width:"40%",pointerEvents:"none"}}>
         {[0,1,2,3,4,5,6,7,8,9,10,11,12].map(i=>(
@@ -478,9 +541,9 @@ function Hero({ setPage }) {
       </div>
       <div style={{maxWidth:1240,margin:"0 auto",position:"relative"}} className="hero-grid">
         <div className="hero-copy">
-          <div style={{display:"inline-flex",alignItems:"center",gap:10,marginBottom:22,padding:"6px 14px",border:"1px solid rgba(201,168,76,0.3)",background:"rgba(201,168,76,0.06)"}}>
-            <div style={{width:6,height:6,borderRadius:"50%",background:C.gold}}/>
-            <span style={{fontSize:9,letterSpacing:3.5,color:C.gold,textTransform:"uppercase",fontWeight:700}}>Wholesale Manufacturing Platform — Minimum 3 Units Per SKU</span>
+          <div className="hero-kicker" style={{display:"inline-flex",alignItems:"flex-start",gap:10,marginBottom:22,padding:"8px 14px",border:"1px solid rgba(201,168,76,0.3)",background:"rgba(201,168,76,0.06)",maxWidth:"100%",boxSizing:"border-box"}}>
+            <div style={{width:6,height:6,borderRadius:"50%",background:C.gold,flexShrink:0,marginTop:5}}/>
+            <span>Wholesale Manufacturing Platform — Minimum 3 Units Per SKU</span>
           </div>
           <div style={{width:56,height:3,background:C.gold,marginBottom:22}}/>
           <h1 style={{fontSize:44,fontWeight:800,color:C.white,lineHeight:1.16,marginBottom:18,letterSpacing:-1.2,fontFamily:"Georgia,serif",maxWidth:620}}>
@@ -494,8 +557,8 @@ function Hero({ setPage }) {
             Minimum Order: 3 Units Per SKU &nbsp;·&nbsp; Quotes On Request &nbsp;·&nbsp; Batch-Specific COAs Available
           </p>
           <div style={{display:"flex",gap:12,marginBottom:40,flexWrap:"wrap"}}>
-            <button onClick={()=>setPage("catalog")} style={{padding:"13px 30px",background:C.gold,border:"none",color:C.navy,fontSize:11,fontWeight:800,letterSpacing:2,textTransform:"uppercase",cursor:"pointer"}}>
-              Request Wholesale Pricing
+            <button onClick={onRequestQuote} style={{padding:"13px 30px",background:C.gold,border:"none",color:C.navy,fontSize:11,fontWeight:800,letterSpacing:2,textTransform:"uppercase",cursor:"pointer"}}>
+              Request a Quote
             </button>
             <button onClick={()=>setPage("catalog")} style={{padding:"13px 28px",background:"transparent",border:"1px solid rgba(201,168,76,0.4)",color:C.gold,fontSize:11,fontWeight:700,letterSpacing:2,textTransform:"uppercase",cursor:"pointer"}}>
               View Product Catalog
@@ -521,16 +584,16 @@ function Hero({ setPage }) {
         <div className="hero-visual">
           <div className="hero-visual-glow"/>
           <div className="hero-visual-item hero-visual-cream">
-            <img src="/images/master/master-cream-pump.png" alt="Topical cream pump" onError={e=>{e.target.parentElement.style.visibility="hidden";}}/>
+            <MasterImage file="master-cream-pump" alt="Topical cream pump" sizes="(max-width: 900px) 28vw, 180px" className="hero-photo"/>
           </div>
           <div className="hero-visual-item hero-visual-spray">
-            <img src="/images/master/master-spray.png" alt="Nasal spray bottle" onError={e=>{e.target.parentElement.style.visibility="hidden";}}/>
+            <MasterImage file="master-spray" alt="Nasal spray bottle" sizes="(max-width: 900px) 26vw, 160px" className="hero-photo"/>
           </div>
           <div className="hero-visual-item hero-visual-capsule">
-            <img src="/images/master/master-capsule.png" alt="Capsule bottle" onError={e=>{e.target.parentElement.style.visibility="hidden";}}/>
+            <MasterImage file="master-capsule" alt="Capsule bottle" sizes="(max-width: 900px) 30vw, 190px" className="hero-photo"/>
           </div>
           <div className="hero-visual-item hero-visual-vial">
-            <img src="/images/master/master-vial.png" alt="Injectable vial" onError={e=>{e.target.parentElement.style.visibility="hidden";}}/>
+            <MasterImage file="master-vial" alt="Research vial" sizes="(max-width: 900px) 42vw, 280px" priority className="hero-photo"/>
           </div>
         </div>
       </div>
@@ -543,29 +606,63 @@ function Hero({ setPage }) {
 // Every product reuses one of four master container photos. Per-product
 // identity (name / strength) is rendered as a text overlay, not baked into
 // the image, so a single asset serves the entire category.
-const MASTER_ASSET = {
-  Topicals: '/images/master/master-cream-pump.png', // airless cream pump bottle
-  Sprays:   '/images/master/master-spray.png',      // nasal spray bottle
-  Capsules: '/images/master/master-capsule.png',    // capsule bottle
+const MASTER_FILES = {
+  Topicals: "master-cream-pump",
+  Sprays: "master-spray",
+  Capsules: "master-capsule",
 };
-const MASTER_ASSET_DEFAULT = '/images/master/master-vial.png'; // injectable vial
+const MASTER_FILE_DEFAULT = "master-vial";
+
+function masterFileFor(cat) {
+  return MASTER_FILES[cat] || MASTER_FILE_DEFAULT;
+}
+
+function masterSrc(file, width) {
+  return `/images/master/${file}-${width}.webp`;
+}
 
 function masterAssetFor(cat) {
-  return MASTER_ASSET[cat] || MASTER_ASSET_DEFAULT;
+  return masterSrc(masterFileFor(cat), 480);
+}
+
+function MasterImage({ file, alt, sizes, priority = false, className, style }) {
+  return (
+    <img
+      src={masterSrc(file, 800)}
+      srcSet={`${masterSrc(file, 480)} 480w, ${masterSrc(file, 800)} 800w, ${masterSrc(file, 1200)} 1200w`}
+      sizes={sizes}
+      alt={alt}
+      width={1200}
+      height={1200}
+      className={className}
+      style={style}
+      loading={priority ? "eager" : "lazy"}
+      decoding="async"
+      fetchPriority={priority ? "high" : "auto"}
+      onError={(e) => {
+        const img = e.currentTarget;
+        if (img.dataset.fallback === "1") {
+          img.style.display = "none";
+          return;
+        }
+        img.dataset.fallback = "1";
+        img.srcset = "";
+        img.src = `/images/master/${file}.png`;
+      }}
+    />
+  );
 }
 
 function ProductVisual({ name, strength, cat }) {
-  const src = masterAssetFor(cat);
+  const file = masterFileFor(cat);
+  const alt = strength ? `${name}, ${strength}` : name;
   return (
     <div className="product-visual">
-      <img
-        src={src}
-        alt={name}
+      <MasterImage
+        file={file}
+        alt={alt}
+        sizes="(max-width: 600px) 92vw, (max-width: 1100px) 45vw, 320px"
         className="product-img"
-        onError={e => {
-          console.error(`Master asset not found: ${name} (${cat}) -> ${src}`);
-          e.target.style.display = 'none';
-        }}
       />
       <div className="product-label-overlay">
         <div className="product-label-name">{name}</div>
@@ -605,7 +702,7 @@ function nextVolumeBreak(variant, qty, cat) {
 }
 
 // ── PRODUCT CARD ──────────────────────────────────────────────────────────────
-function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequestConsultation }) {
+function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequestConsultation, onRequestAvailability }) {
   const [hov, setHov] = useState(false);
   const [varIdx, setVarIdx] = useState(() => {
     const idx = p.variants.findIndex(v => fulfillmentStatus(v) === "in_stock");
@@ -618,7 +715,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
   const t = resolveTier(variant, qty);
   const price = unitPriceFor(variant, qty, p.c) || 0;
   const volumeBreak = nextVolumeBreak(variant, qty, p.c);
-  const showPricing = fState === "in_stock" || fState === "large_volume";
+  const showPricing = fState === "in_stock" || fState === "large_volume" || fState === "unspecified";
   return (
     <div onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)}
       style={{background:C.white,border:"1px solid "+(hov?C.gold:C.mist),display:"flex",flexDirection:"column",transition:"all 0.25s ease",boxShadow:hov?"0 12px 32px rgba(5,17,31,0.16)":"0 2px 8px rgba(5,17,31,0.04)",transform:hov?"translateY(-4px)":"translateY(0)"}}>
@@ -649,7 +746,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
                   style={{padding:"3px 9px 4px",fontSize:10,fontWeight:600,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:1,border:"1px solid "+(selected?(isInStock?C.navy:C.gold):C.mist),background:selected&&isInStock?C.navy:"transparent",color:selected&&isInStock?C.white:C.stone,transition:"all 0.15s"}}>
                   <span>{v.s}</span>
                   <span style={{fontSize:6.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:selected&&isInStock?"rgba(255,255,255,0.65)":(isInStock?C.green:C.gold)}}>
-                    {isInStock ? "In Stock" : "Custom"}
+                    {vStatus === "in_stock" ? "In Stock" : vStatus === "unspecified" ? "Confirm" : vStatus === "unavailable" ? "Unavailable" : "Custom"}
                   </span>
                 </button>
               );
@@ -717,7 +814,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
           <div style={{background:C.off,padding:"12px 14px",marginBottom:16,border:"1px solid "+C.mist}}>
             <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
               <div style={{fontSize:8,color:C.stone,letterSpacing:1,textTransform:"uppercase",fontWeight:700}}>Units</div>
-              <input type="number" min={DEFAULT_MIN_QTY} value={qty} onChange={e=>setQty(Math.max(DEFAULT_MIN_QTY,parseInt(e.target.value)||DEFAULT_MIN_QTY))}
+              <input aria-label="Quantity" type="number" min={DEFAULT_MIN_QTY} value={qty} onChange={e=>setQty(Math.max(DEFAULT_MIN_QTY,parseInt(e.target.value)||DEFAULT_MIN_QTY))}
                 style={{width:52,padding:"3px 6px",border:"1px solid "+C.mist,background:C.white,fontSize:11,color:C.navy,outline:"none",textAlign:"center"}}/>
             </div>
             {fState === "in_stock" ? (
@@ -785,13 +882,18 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
             Currently Unavailable
           </button>
         )}
+        {fState === "unspecified" && (
+          <button onClick={()=>onRequestAvailability && onRequestAvailability(p, variant)} className="btn-polish" style={{padding:"9px 0",background:C.navy,border:"1px solid "+C.navy,color:C.gold,fontSize:10,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",cursor:"pointer"}}>
+            {meta.cta}
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
 // ── CATALOG PAGE ──────────────────────────────────────────────────────────────
-function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialCategory, onRequestConsultation }) {
+function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialCategory, onRequestConsultation, onRequestAvailability }) {
   const [cat, setCat] = useState(initialCategory || "All");
   // initialCategory only seeds state on mount, which is all the homepage
   // quick-link cards ever needed (they only reach this page from "home",
@@ -831,12 +933,12 @@ function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialC
               {c}
             </button>
           ))}
-          <input placeholder="Search..." value={srch} onChange={e=>setSrch(e.target.value)}
+          <input aria-label="Search catalog" placeholder="Search..." value={srch} onChange={e=>setSrch(e.target.value)}
             style={{marginLeft:"auto",padding:"5px 12px",border:"1px solid "+C.mist,fontSize:11,outline:"none",background:C.white,color:C.navy,minWidth:170}}/>
         </div>
         <div style={{fontSize:10,color:C.stone,marginBottom:16}}>{rows.length} compounds — enter quantity, pricing is calculated automatically</div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:1,background:C.mist}}>
-          {rows.map(p=><ProdCard key={p.id} p={p} onAdd={add} onOpenCart={openCart} partnerUnlocked={partnerUnlocked} onUnlockClick={onUnlockClick} onRequestConsultation={onRequestConsultation}/>)}
+          {rows.map(p=><ProdCard key={p.id} p={p} onAdd={add} onOpenCart={openCart} partnerUnlocked={partnerUnlocked} onUnlockClick={onUnlockClick} onRequestConsultation={onRequestConsultation} onRequestAvailability={onRequestAvailability}/>)}
         </div>
       </div>
     </div>
@@ -991,8 +1093,25 @@ function LabTestingSection() {
   );
 }
 
+function SpaLink({ href, onNavigate, style, children, ...rest }) {
+  return (
+    <a
+      href={href}
+      style={{ textDecoration: "none", ...style }}
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        onNavigate();
+      }}
+      {...rest}
+    >
+      {children}
+    </a>
+  );
+}
+
 // ── FOOTER ──────────────────────────────────────────────────────────────────
-function Footer({ setPage, onContactClick }) {
+function Footer({ setPage }) {
   const ref = useRef(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -1010,10 +1129,6 @@ function Footer({ setPage, onContactClick }) {
     {label:"Standards",         id:"about"},
     {label:"Batch Verification",id:"coa"},
   ];
-  const company = [
-    {label:"Request Pricing", id:"catalog"},
-    {label:"Contact",         id:null},
-  ];
   const legal = [
     {label:"Privacy Policy",    id:"privacy"},
     {label:"Terms of Service",  id:"terms"},
@@ -1026,21 +1141,22 @@ function Footer({ setPage, onContactClick }) {
         <div style={{display:"grid",gridTemplateColumns:"1.4fr 1fr 1fr 1fr 1fr",gap:40,marginBottom:36}} className="footer-grid">
           <div>
             <div style={{fontSize:15,fontWeight:800,color:C.white,fontFamily:"Georgia,serif",marginBottom:10}}>WholesaleUSPeptides.com</div>
-            <p style={{fontSize:11,color:"rgba(255,255,255,0.4)",lineHeight:1.9,maxWidth:280,marginBottom:14}}>American peptide manufacturing and white-label solutions for qualified partners.</p>
-            <div style={{fontSize:11,color:"rgba(255,255,255,0.35)",lineHeight:1.8}}>sales@wholesaleuspeptides.com<br/>602-321-8381</div>
+            <p style={{fontSize:13,color:"rgba(255,255,255,0.78)",lineHeight:1.7,maxWidth:280,marginBottom:14}}>American peptide manufacturing and white-label solutions for qualified partners.</p>
+            <div style={{fontSize:13,color:"rgba(255,255,255,0.86)",lineHeight:1.8}}>
+              <a href={`mailto:${SALES_EMAIL}`} style={{color:"inherit"}}>{SALES_EMAIL}</a><br/>
+              <a href={`tel:${SALES_PHONE_TEL}`} style={{color:"inherit"}}>{SALES_PHONE}</a>
+            </div>
           </div>
           <div>
-            <div style={{fontSize:9,letterSpacing:3,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:16,opacity:0.85}}>Navigation</div>
+            <div style={{fontSize:11,letterSpacing:2,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:16}}>Navigation</div>
             {nav.map(({label,id})=>(
-              <div key={label} onClick={()=>setPage(id)} className="footer-link" style={{fontSize:12,marginBottom:11,cursor:"pointer"}}>{label}</div>
+              <SpaLink key={label} href={PAGES[id].path} onNavigate={()=>setPage(id)} className="footer-link" style={{fontSize:14,marginBottom:11,display:"block"}}>{label}</SpaLink>
             ))}
           </div>
           <div>
-            <div style={{fontSize:9,letterSpacing:3,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:16,opacity:0.85}}>Company</div>
-            {company.map(({label,id})=>{
-              const onClick = label==="Contact" ? onContactClick : (id?()=>setPage(id):undefined);
-              return <div key={label} onClick={onClick} className="footer-link" style={{fontSize:12,marginBottom:11,cursor:onClick?"pointer":"default"}}>{label}</div>;
-            })}
+            <div style={{fontSize:11,letterSpacing:2,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:16}}>Company</div>
+            <SpaLink href="/catalog" onNavigate={()=>setPage("catalog")} className="footer-link" style={{fontSize:14,marginBottom:11,display:"block"}}>Request Pricing</SpaLink>
+            <SpaLink href="/contact" onNavigate={()=>setPage("contact")} className="footer-link" style={{fontSize:14,marginBottom:11,display:"block"}}>Contact</SpaLink>
           </div>
           <div>
             <div style={{fontSize:9,letterSpacing:3,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:16,opacity:0.85}}>Resources</div>
@@ -1049,7 +1165,7 @@ function Footer({ setPage, onContactClick }) {
           <div>
             <div style={{fontSize:9,letterSpacing:3,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:16,opacity:0.85}}>Legal</div>
             {legal.map(({label,id})=>(
-              <div key={label} onClick={()=>setPage(id)} className="footer-link" style={{fontSize:12,marginBottom:11,cursor:"pointer"}}>{label}</div>
+              <SpaLink key={label} href={PAGES[id].path} onNavigate={()=>setPage(id)} className="footer-link" style={{fontSize:14,marginBottom:11,display:"block"}}>{label}</SpaLink>
             ))}
           </div>
         </div>
@@ -1058,8 +1174,8 @@ function Footer({ setPage, onContactClick }) {
           <div style={{fontSize:10,color:"rgba(255,255,255,0.8)",lineHeight:1.8}}>WholesaleUSPeptides supports wellness brands, distribution partners, research organizations, and private-label brands. All orders are subject to internal review prior to fulfillment. Product availability, inventory, and compliance requirements are verified before processing.</div>
         </div>
         <div style={{borderTop:"1px solid rgba(255,255,255,0.06)",paddingTop:18}}>
-          <div style={{fontSize:9,color:"rgba(255,255,255,0.2)",lineHeight:1.9,marginBottom:9}}>
-            All products are Research Use Only (RUO). Not approved by the U.S. FDA. Clinical trials for many compounds are ongoing. Not for human or veterinary use. Purchasers must be qualified wholesale professionals aged 18+ and are responsible for regulatory compliance in their jurisdiction.
+          <div style={{fontSize:12,color:"rgba(255,255,255,0.78)",lineHeight:1.7,marginBottom:9}}>
+            All products are Research Use Only (RUO). Not approved by the U.S. FDA. Not for human or veterinary use. Purchasers must be qualified wholesale professionals aged 18+ and are responsible for regulatory compliance in their jurisdiction.
           </div>
           <div style={{fontSize:10,color:"rgba(255,255,255,0.3)",letterSpacing:0.3}}>© 2026 WholesaleUSPeptides.com</div>
         </div>
@@ -1117,7 +1233,7 @@ function CategoryQuickLinkCard({ label, desc, cta, onClick }) {
   );
 }
 
-function HomeSections({ setPage, goToCatalogCategory, onContactClick }) {
+function HomeSections({ setPage, goToCatalogCategory }) {
   const cats = [
     {label:"Peptides",                     desc:"BPC-157, TB-500, CJC-1295, Ipamorelin, GLP research compounds", cta:"Shop Peptides", filter:"Peptides"},
     {label:"Bio Regulators",               desc:"Pinealon, Thymalin, Vesugen, Cardiogen, and the full bio regulator line", cta:"Shop Bio Regulators", filter:"Bio Regulators"},
@@ -1127,7 +1243,7 @@ function HomeSections({ setPage, goToCatalogCategory, onContactClick }) {
   const featured = [
     {n:"WP-1(S)", s:"5mg – 20mg", c:"GLP"},
     {n:"WP-2(T)", s:"10mg – 40mg",c:"GLP"},
-    {n:"WP-3(R)", s:"10mg – 30mg",c:"GLP"},
+    {n:"WP-3(R)", s:"10mg – 40mg",c:"GLP"},
     {n:"BPC-157",     s:"5mg – 20mg", c:"Peptides"},
     {n:"TB-500",      s:"5mg – 10mg", c:"Peptides"},
     {n:"GHK-Cu",      s:"50mg – 100mg",c:"Peptides"},
@@ -1182,7 +1298,7 @@ function HomeSections({ setPage, goToCatalogCategory, onContactClick }) {
                   <ProductVisual name={item.n} strength={item.s} cat={item.c}/>
                 </div>
                 <div style={{padding:"16px 18px 20px",flex:1,display:"flex",flexDirection:"column"}}>
-                  <div style={{fontSize:8,letterSpacing:2.5,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:5}}>{item.c}</div>
+                  <div style={{fontSize:8,letterSpacing:2.5,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:5}}>{CATEGORY_DISPLAY[item.c] || item.c}</div>
                   <div style={{fontSize:14,fontWeight:700,color:C.navy,marginBottom:3,fontFamily:"Georgia,serif"}}>{item.n}</div>
                   <div style={{fontSize:11,color:C.stone,marginBottom:12}}>{item.s}</div>
                   <div style={{display:"flex",flexDirection:"column",gap:5,marginBottom:14}}>
@@ -1227,17 +1343,14 @@ function HomeSections({ setPage, goToCatalogCategory, onContactClick }) {
           </div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:22}}>
             {[
-              {src:"/images/master/master-vial.png",        label:"Injectables",  scale:1.5},
-              {src:"/images/master/master-capsule.png",      label:"Capsules",     scale:1.5},
-              {src:"/images/master/master-spray.png",        label:"Nasal Sprays", scale:1.62},
-              {src:"/images/master/master-cream-pump.png",   label:"Topicals",     scale:1.62},
+              {src:"master-vial",        label:"Vials",        scale:1.5},
+              {src:"master-capsule",     label:"Capsules",     scale:1.5},
+              {src:"master-spray",       label:"Nasal Sprays", scale:1.62},
+              {src:"master-cream-pump",  label:"Topicals",     scale:1.62},
             ].map((item,i)=>(
               <div key={i} className="wl-asset-card">
                 <div className="wl-asset-imgwrap">
-                  <img src={item.src} alt={item.label}
-                    onError={e=>{e.target.style.visibility="hidden";}}
-                    className="wl-asset-img"
-                    style={{transform:`scale(${item.scale})`}}/>
+                  <MasterImage file={item.src} alt={item.label} sizes="(max-width: 700px) 46vw, 240px" className="wl-asset-img" style={{transform:`scale(${item.scale})`}}/>
                 </div>
                 <div className="wl-asset-label">{item.label}</div>
               </div>
@@ -1290,8 +1403,6 @@ function HomeSections({ setPage, goToCatalogCategory, onContactClick }) {
         </div>
       </div>
 
-      {/* FOOTER */}
-      <Footer setPage={setPage} onContactClick={onContactClick}/>
     </>
   );
 }
@@ -1307,15 +1418,58 @@ function WLPage({ setPage }) {
   const [fm, setFm]               = useState({co:"",cn:"",em:"",ph:"",web:"",br:"",sk:"",nt:""});
   const [logoFile, setLogoFile]       = useState(null);
   const [stickerFile, setStickerFile] = useState(null);
+  const [wlSubmitting, setWlSubmitting] = useState(false);
+  const [wlError, setWlError] = useState("");
   const startedTrackedRef = useRef(false);
   const submittedTrackedRef = useRef(false);
   const startApplication = () => {
     if (!startedTrackedRef.current) { startedTrackedRef.current = true; trackEvent("white_label_application_started"); }
     setStep(2);
   };
-  const submitApplication = () => {
-    if (!submittedTrackedRef.current) { submittedTrackedRef.current = true; trackEvent("white_label_application_submitted"); }
-    setStep(6);
+  const submitApplication = async () => {
+    if (wlSubmitting) return;
+    if (!isEmail(fm.em)) {
+      setWlError("Enter a valid business email before submitting.");
+      return;
+    }
+    const files = [logoFile, stickerFile].filter(Boolean);
+    const tooBig = files.find((f) => f.size > 4.5 * 1024 * 1024);
+    if (tooBig) {
+      setWlError(`"${tooBig.name}" is over 4.5 MB. Email larger artwork to ${SALES_EMAIL}.`);
+      return;
+    }
+    setWlSubmitting(true);
+    setWlError("");
+    try {
+      const fd = new FormData();
+      fd.set("subject", "New White Label Application");
+      fd.set("from_name", "WholesaleUSPeptides.com — White Label");
+      fd.set("email", SUPPORT_EMAIL);
+      fd.set("replyto", fm.em);
+      fd.set("name", fm.cn);
+      fd.set("company", fm.co);
+      fd.set("business_email", fm.em);
+      fd.set("phone", fm.ph || "Not provided");
+      fd.set("website", fm.web || "Not provided");
+      fd.set("product_interest", interests.join(", "));
+      fd.set("bottle_format", bsz ? `${bsz} vial` : "Not specified");
+      fd.set("compounds", fm.sk || "Not provided");
+      fd.set("brand_name", fm.br || "Not provided");
+      fd.set("monthly_volume", volume || "Not provided");
+      fd.set("notes", fm.nt || "Not provided");
+      if (logoFile) fd.append("attachment", logoFile, logoFile.name);
+      if (stickerFile) fd.append("attachment", stickerFile, stickerFile.name);
+      await submitWeb3FormData(fd);
+      if (!submittedTrackedRef.current) {
+        submittedTrackedRef.current = true;
+        trackEvent("white_label_application_submitted");
+      }
+      setStep(6);
+    } catch (err) {
+      setWlError(formErrorMessage(err));
+    } finally {
+      setWlSubmitting(false);
+    }
   };
   const onboardingSteps = ["Company Info","Product Interest","Monthly Volume","Review & Submit"];
   const SZ = {
@@ -1330,7 +1484,7 @@ function WLPage({ setPage }) {
     </div>
   );
   const toggleInterest = cat => setInterests(arr => arr.includes(cat) ? arr.filter(c=>c!==cat) : [...arr, cat]);
-  const canCompanyInfo = fm.co && fm.cn && fm.em;
+  const canCompanyInfo = fm.co && fm.cn && isEmail(fm.em);
   return (
     <div style={{background:C.off,minHeight:"100vh"}}>
       <div style={{background:C.navy,padding:"40px 40px 32px",borderBottom:"1px solid rgba(201,168,76,0.15)"}}>
@@ -1410,7 +1564,7 @@ function WLPage({ setPage }) {
             <h2 style={{fontSize:19,fontWeight:700,fontFamily:"Georgia,serif",marginBottom:7}}>Product Interest</h2>
             <p style={{fontSize:12,color:C.stone,marginBottom:18}}>Select all product formats you're interested in white labeling.</p>
             <div className="wl-interest-grid" style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10,marginBottom:22}}>
-              {["Injectables","Capsules","Nasal Sprays","Topicals","Custom Products"].map(cat=>{
+              {["Vials","Capsules","Nasal Sprays","Topicals","Custom Products"].map(cat=>{
                 const sel = interests.includes(cat);
                 return (
                   <div key={cat} onClick={()=>toggleInterest(cat)} style={{border:"2px solid "+(sel?C.gold:C.mist),padding:"14px 16px",cursor:"pointer",background:sel?"rgba(201,168,76,0.04)":C.white,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
@@ -1444,7 +1598,7 @@ function WLPage({ setPage }) {
             <div style={{marginBottom:11}}>
               <div style={{fontSize:9,letterSpacing:1.5,color:C.stone,textTransform:"uppercase",fontWeight:700,marginBottom:4}}>Compounds Required</div>
               <textarea value={fm.sk||""} onChange={e=>setFm(f=>({...f,sk:e.target.value}))} placeholder={"BPC-157 5mg - 50 units\nS 10mg - 50 units"}
-                style={{width:"100%",padding:"9px 12px",border:"1px solid "+C.mist,background:C.white,fontSize:12,color:C.navy,outline:"none",height:80,resize:"vertical",boxSizing:"border-box",fontFamily:"'Inter',sans-serif"}}></textarea>
+                style={{width:"100%",padding:"9px 12px",border:"1px solid "+C.mist,background:C.white,fontSize:12,color:C.navy,outline:"none",height:80,resize:"vertical",boxSizing:"border-box",fontFamily:FONT}}></textarea>
             </div>
             <div style={{marginBottom:18}}>
               {inp("br","White-Label Brand Name","Name for labels")}
@@ -1531,7 +1685,7 @@ function WLPage({ setPage }) {
             <div style={{marginBottom:18}}>
               <div style={{fontSize:9,letterSpacing:1.5,color:C.stone,textTransform:"uppercase",fontWeight:700,marginBottom:4}}>Additional Notes</div>
               <textarea value={fm.nt||""} onChange={e=>setFm(f=>({...f,nt:e.target.value}))} placeholder="QR placement, bottle size, shipping requirements..."
-                style={{width:"100%",padding:"9px 12px",border:"1px solid "+C.mist,background:C.white,fontSize:12,color:C.navy,outline:"none",height:60,resize:"vertical",boxSizing:"border-box",fontFamily:"'Inter',sans-serif"}}></textarea>
+                style={{width:"100%",padding:"9px 12px",border:"1px solid "+C.mist,background:C.white,fontSize:12,color:C.navy,outline:"none",height:60,resize:"vertical",boxSizing:"border-box",fontFamily:FONT}}></textarea>
             </div>
             <div className="wl-grid2" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:18}}>
               {[
@@ -1558,9 +1712,10 @@ function WLPage({ setPage }) {
                 </div>
               ))}
             </div>
+            {wlError && <p role="alert" style={{fontSize:13,color:C.red,lineHeight:1.6,marginBottom:12}}>{wlError}</p>}
             <div style={{display:"flex",gap:10}}>
-              <button onClick={()=>setStep(4)} className="btn-polish" style={{padding:"10px 18px",background:"transparent",border:"1px solid "+C.mist,color:C.stone,fontSize:11,cursor:"pointer"}}>Back</button>
-              <button onClick={submitApplication} className="btn-polish" style={{padding:"10px 26px",background:C.gold,border:"none",color:C.navy,fontSize:11,fontWeight:800,letterSpacing:2,textTransform:"uppercase",cursor:"pointer"}}>Submit Application</button>
+              <button type="button" onClick={()=>setStep(4)} className="btn-polish" style={{padding:"10px 18px",background:"transparent",border:"1px solid "+C.mist,color:C.stone,fontSize:11,cursor:"pointer"}}>Back</button>
+              <button type="button" onClick={submitApplication} disabled={wlSubmitting} className="btn-polish" style={{padding:"10px 26px",background:wlSubmitting?"#D8D2C6":C.gold,border:"none",color:C.navy,fontSize:11,fontWeight:800,letterSpacing:2,textTransform:"uppercase",cursor:wlSubmitting?"not-allowed":"pointer"}}>{wlSubmitting ? "Submitting..." : "Submit Application"}</button>
             </div>
           </div>
         )}
@@ -1605,9 +1760,9 @@ function AboutPage() {
       <div style={{maxWidth:880,margin:"0 auto",padding:"44px 40px 72px"}}>
         {[
           {t:"American Manufacturing & Compliant Facilities",    b:"Every compound produced through licensed U.S. manufacturing partners and processed in compliant domestic facilities. We do not source, repackage, or relabel foreign bulk API. Every lot carries documented domestic chain of custody."},
-          {t:"Independent Testing — Every Lot",      b:"HPLC purity analysis, sterility testing, endotoxin testing via LAL (Limulus Amebocyte Lysate) assay, and heavy-metal screening via ICP-MS. Performed by a U.S. third-party laboratory on applicable production lots — not averaged, not based on manufacturer-supplied COAs."},
+          {t:"Independent Testing on Applicable Lots",      b:"HPLC purity analysis, sterility testing, endotoxin testing via LAL (Limulus Amebocyte Lysate) assay, and heavy-metal screening via ICP-MS. Performed by a U.S. third-party laboratory on applicable production lots — not averaged, not based on manufacturer-supplied COAs."},
           {t:"Batch-Specific COA for White-Label Partners",      b:"White-label partners receive the full third-party COA document for every lot we fulfill under their brand — delivered as PDF for posting on partner websites. Full traceability from the QR code on the bottle to the independent lab report."},
-          {t:"Research Use Only (RUO) — Legal Position",        b:"All products are Research Use Only. Not approved by the U.S. FDA for any clinical, diagnostic, or therapeutic use. Clinical trials for many compounds are ongoing. Not drugs, supplements, or medical devices. Partners and purchasers are responsible for compliance with all applicable federal, state, and local laws."},
+          {t:"Research Use Only (RUO) — Legal Position",        b:"All products are Research Use Only. Not approved by the U.S. FDA for any clinical, diagnostic, or therapeutic use. Not drugs, supplements, or medical devices. Partners and purchasers are responsible for compliance with all applicable federal, state, and local laws."},
           {t:"Payment Policy",                                   b:"WholesaleUSPeptides accepts ACH bank transfer and Zelle. Credit and debit cards are not accepted. Customers are responsible for any sending limits imposed by their own financial institution. All orders are held pending until payment clears. In-stock orders are due in full before fulfillment. Custom production orders require a 50% deposit to begin production once approved, with the remaining 50% due before shipment. Net terms are not offered."},
         ].map(({t,b})=>(
           <div key={t} style={{marginBottom:24,paddingBottom:24,borderBottom:"1px solid "+C.mist}}>
@@ -1724,7 +1879,7 @@ function COAPage() {
         <div style={{maxWidth:1060,margin:"0 auto"}}>
           <div style={{fontSize:9,letterSpacing:4,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:10}}>Documentation</div>
           <h1 style={{fontSize:32,fontWeight:800,lineHeight:1.2,color:C.white,fontFamily:"Georgia,serif",marginBottom:8}}>Batch Verification Center</h1>
-          <p style={{fontSize:12,color:"rgba(255,255,255,0.4)",lineHeight:1.7,maxWidth:520}}>Every production lot independently tested. Each COA covers HPLC purity, sterility, endotoxin level (LAL), and heavy metal screen (ICP-MS). White-label partners receive batch-specific COA PDFs for their platforms.</p>
+          <p style={{fontSize:13,color:"rgba(255,255,255,0.78)",lineHeight:1.7,maxWidth:640}}>Reports in this archive list only the panels documented on that certificate. Depending on the lot, that can include HPLC purity, endotoxin (LAL), heavy metals (ICP-MS), and sterility. Panels that were not run are shown as Not Tested. White-label partners receive the batch-specific COA PDF for lots fulfilled under their brand.</p>
         </div>
       </div>
       <div style={{maxWidth:1060,margin:"0 auto",padding:"28px 40px 72px"}}>
@@ -1918,7 +2073,7 @@ function DisclaimerPage() {
       updated={LEGAL_UPDATED}
       intro="The following disclaimer applies to all products, pricing, and information presented on the WholesaleUSPeptides.com wholesale manufacturing platform."
       sections={[
-        {t:"Research Applications Only", b:"All products offered through this platform are Research Use Only (RUO). They are not approved by the U.S. FDA for any clinical, diagnostic, or therapeutic use, and are not drugs, supplements, or medical devices. Clinical trials for many compounds are still ongoing."},
+        {t:"Research Applications Only", b:"All products offered through this platform are Research Use Only (RUO). They are not approved by the U.S. FDA for any clinical, diagnostic, or therapeutic use, and are not drugs, supplements, or medical devices."},
         {t:"Not for Direct Consumer Sale", b:"WholesaleUSPeptides.com is a wholesale platform serving qualified business purchasers — distributors, research organizations, and private-label brands. Products are not offered for sale to individual end consumers."},
         {t:"Compliance Is the Purchaser's Responsibility", b:"Purchasers and partners are solely responsible for ensuring that their use, resale, and distribution of products comply with all applicable federal, state, local, and international laws in their jurisdiction."},
         {t:"Educational Information Only", b:"Manufacturing standards, certificates of analysis, product descriptions, and other content on this platform are provided for general informational and educational purposes only. Nothing on this platform constitutes medical, legal, or regulatory advice."},
@@ -1950,7 +2105,7 @@ function Gate({ ok }) {
   const [no, setNo] = useState(false);
   return (
     <div style={{position:"fixed",inset:0,zIndex:9999,background:"#030D18",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-      <div style={{maxWidth:500,width:"100%",border:"1px solid rgba(201,168,76,0.3)",padding:"48px 44px",background:"#071424",textAlign:"center",fontFamily:"'Inter',sans-serif"}}>
+      <div style={{maxWidth:500,width:"100%",border:"1px solid rgba(201,168,76,0.3)",padding:"48px 44px",background:"#071424",textAlign:"center",fontFamily:FONT}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:12,marginBottom:28}}>
           <div style={{width:40,height:1,background:"rgba(201,168,76,0.35)"}}/>
           <div style={{fontSize:9,letterSpacing:4,color:C.gold,textTransform:"uppercase",fontWeight:700}}>Research Use Only</div>
@@ -1966,10 +2121,10 @@ function Gate({ ok }) {
             <button onClick={ok} className="btn-polish" style={{display:"block",width:"100%",padding:"14px 0",marginBottom:10,background:C.gold,border:"none",color:"#05111F",fontSize:11,fontWeight:800,letterSpacing:2.5,textTransform:"uppercase",cursor:"pointer"}}>
               I Understand — Enter Site
             </button>
-            <button onClick={()=>setNo(true)} className="btn-polish" style={{display:"block",width:"100%",padding:"11px 0",background:"transparent",border:"1px solid rgba(255,255,255,0.1)",color:"rgba(255,255,255,0.3)",fontSize:11,cursor:"pointer"}}>
+            <button onClick={()=>setNo(true)} className="btn-polish" style={{display:"block",width:"100%",padding:"11px 0",background:"transparent",border:"1px solid rgba(255,255,255,0.35)",color:"rgba(255,255,255,0.88)",fontSize:12,cursor:"pointer"}}>
               I Do Not Qualify — Exit
             </button>
-            <div style={{marginTop:22,fontSize:9,color:"rgba(255,255,255,0.18)",lineHeight:1.8}}>
+            <div style={{marginTop:22,fontSize:12,color:"rgba(255,255,255,0.78)",lineHeight:1.7}}>
               By entering you confirm compliance with all applicable federal, state, and local regulations.
             </div>
           </>
@@ -2013,7 +2168,7 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
     } catch (err) {
       // Cart and contact info are left exactly as entered so the customer
       // can retry without losing their order.
-      setSubmitError("We couldn't submit your order. Please check your connection and try again.");
+      setSubmitError(formErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -2033,13 +2188,13 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
   return (
     <>
       {open && <div onClick={()=>setOpen(false)} style={{position:"fixed",inset:0,background:"rgba(3,13,24,0.72)",zIndex:800}}/>}
-      <div style={{position:"fixed",top:0,right:0,width:390,height:"100vh",background:C.white,zIndex:900,transform:open?"translateX(0)":"translateX(100%)",transition:"transform 0.3s ease",display:"flex",flexDirection:"column",fontFamily:"'Inter',sans-serif",boxShadow:"-4px 0 32px rgba(0,0,0,0.22)"}}>
+      <div className="cart-drawer" role="dialog" aria-modal="true" aria-label="Wholesale order" style={{position:"fixed",top:0,right:0,height:"100vh",background:C.white,zIndex:900,transform:open?"translateX(0)":"translateX(100%)",transition:"transform 0.3s ease",display:"flex",flexDirection:"column",fontFamily:FONT,boxShadow:"-4px 0 32px rgba(0,0,0,0.22)"}}>
         <div style={{padding:"15px 22px",borderBottom:"1px solid "+C.mist,display:"flex",justifyContent:"space-between",alignItems:"center",background:C.navy}}>
           <div>
             <div style={{fontSize:9,letterSpacing:3,color:C.gold,textTransform:"uppercase",marginBottom:2}}>Wholesale Order</div>
             <div style={{fontSize:15,color:C.white,fontFamily:"Georgia,serif"}}>Quote — {units} units</div>
           </div>
-          <button onClick={()=>setOpen(false)} style={{background:"none",border:"none",fontSize:22,color:"rgba(255,255,255,0.35)",cursor:"pointer",lineHeight:1}}>x</button>
+          <button type="button" onClick={()=>setOpen(false)} aria-label="Close order" style={{background:"none",border:"none",fontSize:22,color:"rgba(255,255,255,0.85)",cursor:"pointer",lineHeight:1}}>x</button>
         </div>
         <div style={{padding:"10px 22px 0"}}>
           <div style={{padding:"8px 12px",background:"#EDE9DF",border:"1px solid "+C.mist,fontSize:10,color:"#6B5E4A",lineHeight:1.6}}>
@@ -2089,18 +2244,16 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
             return (
             <div key={p.id+"-"+variant.id} style={{display:"flex",gap:12,paddingBottom:14,marginBottom:14,borderBottom:"1px solid "+C.mist}}>
               <div style={{width:54,height:54,background:"#F8F7F3",flexShrink:0,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center"}}>
-                <img src={masterAssetFor(p.c)} alt={p.n}
-                  onError={e=>{e.target.style.display="none";}}
-                  style={{width:"100%",height:"100%",objectFit:"contain",padding:"4px",boxSizing:"border-box"}}/>
+                <MasterImage file={masterFileFor(p.c)} alt={p.n} sizes="54px" style={{width:"100%",height:"100%",objectFit:"contain",padding:"4px",boxSizing:"border-box"}}/>
               </div>
               <div style={{flex:1}}>
                 <div style={{fontSize:12,fontWeight:700,color:C.navy}}>{p.n}</div>
                 <div style={{fontSize:10,color:C.stone,marginBottom:6}}>{variant.s} — {hasPrice(up)?fmt(up)+"/unit":NO_PRICE_LABEL}</div>
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
                   <div style={{display:"flex",alignItems:"center",gap:5}}>
-                    <button onClick={()=>upd(p.id,variant.id,qty-1)} style={{width:22,height:22,background:C.off,border:"1px solid "+C.mist,cursor:"pointer",color:C.navy,fontSize:14,display:"flex",alignItems:"center",justifyContent:"center"}}>-</button>
-                    <span style={{fontSize:12,color:C.navy,minWidth:22,textAlign:"center"}}>{qty}</span>
-                    <button onClick={()=>upd(p.id,variant.id,qty+1)} style={{width:22,height:22,background:C.off,border:"1px solid "+C.mist,cursor:"pointer",color:C.navy,fontSize:14,display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
+                    <button type="button" aria-label={`Decrease quantity of ${p.n}`} onClick={()=>upd(p.id,variant.id,qty-1)} style={{width:32,height:32,background:C.off,border:"1px solid "+C.mist,cursor:"pointer",color:C.navy,fontSize:16,display:"flex",alignItems:"center",justifyContent:"center"}}>-</button>
+                    <span style={{fontSize:13,color:C.navy,minWidth:22,textAlign:"center"}}>{qty}</span>
+                    <button type="button" aria-label={`Increase quantity of ${p.n}`} onClick={()=>upd(p.id,variant.id,qty+1)} style={{width:32,height:32,background:C.off,border:"1px solid "+C.mist,cursor:"pointer",color:C.navy,fontSize:16,display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
                   </div>
                   <div style={{fontSize:12,fontWeight:700,color:C.navy}}>{hasPrice(up)?fmt(up*qty):NO_PRICE_LABEL}</div>
                 </div>
@@ -2161,12 +2314,12 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
               <div style={{marginBottom:12}}>
                 <div style={{fontSize:9,letterSpacing:1.5,fontWeight:700,color:C.navy,textTransform:"uppercase",marginBottom:8}}>Your Information</div>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}}>
-                  <input placeholder="Full Name" value={contact.name} onChange={e=>setContactField("name",e.target.value)} style={cartInputStyle} disabled={submitting}/>
-                  <input placeholder="Company Name" value={contact.company} onChange={e=>setContactField("company",e.target.value)} style={cartInputStyle} disabled={submitting}/>
+                  <input aria-label="Full name" autoComplete="name" placeholder="Full Name" value={contact.name} onChange={e=>setContactField("name",e.target.value)} style={cartInputStyle} disabled={submitting}/>
+                  <input aria-label="Company name" autoComplete="organization" placeholder="Company Name" value={contact.company} onChange={e=>setContactField("company",e.target.value)} style={cartInputStyle} disabled={submitting}/>
                 </div>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-                  <input type="email" placeholder="Business Email" value={contact.email} onChange={e=>setContactField("email",e.target.value)} style={cartInputStyle} disabled={submitting}/>
-                  <input placeholder="Phone (optional)" value={contact.phone} onChange={e=>setContactField("phone",e.target.value)} style={cartInputStyle} disabled={submitting}/>
+                  <input aria-label="Business email" type="email" autoComplete="email" placeholder="Business Email" value={contact.email} onChange={e=>setContactField("email",e.target.value)} style={cartInputStyle} disabled={submitting}/>
+                  <input aria-label="Phone" autoComplete="tel" placeholder="Phone (optional)" value={contact.phone} onChange={e=>setContactField("phone",e.target.value)} style={cartInputStyle} disabled={submitting}/>
                 </div>
               </div>
             )}
@@ -2177,7 +2330,7 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
               </div>
             )}
 
-            <button onClick={submitOrder} disabled={!canSubmit} style={{width:"100%",padding:"12px 0",background:sent?"#8A8680":(canSubmit?C.navy:"#B9B4A8"),border:"none",color:C.white,fontSize:11,fontWeight:700,letterSpacing:2,textTransform:"uppercase",cursor:canSubmit?"pointer":"not-allowed",marginBottom:7}}>
+            <button onClick={submitOrder} disabled={!canSubmit} style={{width:"100%",padding:"12px 0",background:sent?C.navy:(canSubmit?C.navy:"#8E96A1"),border:"none",color:C.white,fontSize:12,fontWeight:700,letterSpacing:1.4,textTransform:"uppercase",cursor:canSubmit?"pointer":"not-allowed",marginBottom:7}}>
               {sent ? "Request Submitted" : submitting ? "Submitting..." : "Submit For Review"}
             </button>
             <div style={{fontSize:9,color:C.stone,textAlign:"center",lineHeight:1.6,marginBottom:8}}>Orders are reviewed before fulfillment. Payment initiation does not guarantee approval. Business information, inventory availability, and compliance requirements are verified prior to processing.</div>
@@ -2189,8 +2342,55 @@ function CartDrawer({ cart, setCart, open, setOpen, setPage }) {
   );
 }
 
+function ContactPage({ onQuote, setPage }) {
+  return (
+    <div style={{background:C.off,minHeight:"60vh"}}>
+      <div className="page-pad" style={{background:C.navy,padding:"40px 40px 32px",borderBottom:"1px solid rgba(201,168,76,0.15)"}}>
+        <div style={{maxWidth:960,margin:"0 auto"}}>
+          <div style={{fontSize:11,letterSpacing:3,color:C.gold,textTransform:"uppercase",fontWeight:700,marginBottom:10}}>Wholesale Sales</div>
+          <h1 style={{fontSize:32,fontWeight:800,color:C.white,fontFamily:"Georgia,serif",marginBottom:8}}>Contact</h1>
+          <p style={{fontSize:14,color:"rgba(255,255,255,0.78)",lineHeight:1.7,maxWidth:560,margin:0}}>Bulk orders, white label, and batch documentation for qualified wholesale buyers.</p>
+        </div>
+      </div>
+      <div className="page-pad contact-grid" style={{maxWidth:960,margin:"0 auto",padding:"36px 40px 72px",display:"grid",gridTemplateColumns:"0.9fr 1.1fr",gap:28,alignItems:"start"}}>
+        <div>
+          <h2 style={{fontFamily:"Georgia,serif",fontSize:22,color:C.navy,marginTop:0}}>Talk with sales</h2>
+          <p style={{fontSize:15,lineHeight:1.7}}><a href={`mailto:${SALES_EMAIL}`}>{SALES_EMAIL}</a></p>
+          <p style={{fontSize:15,lineHeight:1.7}}><a href={`tel:${SALES_PHONE_TEL}`}>{SALES_PHONE}</a></p>
+          <p style={{fontSize:13,color:C.stone,lineHeight:1.7}}>Privacy requests: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></p>
+          <p style={{fontSize:13,color:C.stone,lineHeight:1.7}}>Research use only. Not for human or veterinary use. Payment methods shown at checkout are ACH and Zelle.</p>
+          <div style={{display:"flex",flexDirection:"column",gap:8,marginTop:18,maxWidth:280}}>
+            <button type="button" onClick={onQuote} className="btn-polish" style={{padding:"12px 16px",background:C.gold,border:"none",color:C.navy,fontWeight:800,letterSpacing:1,textTransform:"uppercase",cursor:"pointer"}}>Request a Quote</button>
+            <button type="button" onClick={()=>setPage("catalog")} className="btn-polish" style={{padding:"12px 16px",background:C.navy,border:"none",color:C.white,fontWeight:700,cursor:"pointer"}}>View Catalog</button>
+            <button type="button" onClick={()=>setPage("wl")} className="btn-polish" style={{padding:"12px 16px",background:"transparent",border:"1px solid "+C.navy,color:C.navy,fontWeight:700,cursor:"pointer"}}>White Label Program</button>
+          </div>
+        </div>
+        <div style={{background:C.white,border:"1px solid "+C.mist,padding:24}}>
+          <ContactForm idPrefix="contact-page"/>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NotFoundPage({ setPage }) {
+  return (
+    <div className="page-pad" style={{background:C.off,minHeight:"50vh",padding:"72px 24px",textAlign:"center"}}>
+      <h1 style={{fontFamily:"Georgia,serif",color:C.navy,fontSize:36,marginBottom:8}}>Page not found</h1>
+      <p style={{color:C.stone,fontSize:15,maxWidth:460,margin:"0 auto 24px",lineHeight:1.7}}>That address is not on this site.</p>
+      <div style={{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap"}}>
+        <button type="button" onClick={()=>setPage("home")} style={{padding:"12px 18px",background:C.gold,border:"none",color:C.navy,fontWeight:800,cursor:"pointer"}}>Home</button>
+        <button type="button" onClick={()=>setPage("catalog")} style={{padding:"12px 18px",background:C.navy,border:"none",color:C.white,fontWeight:700,cursor:"pointer"}}>Catalog</button>
+        <button type="button" onClick={()=>setPage("contact")} style={{padding:"12px 18px",background:"transparent",border:"1px solid "+C.navy,color:C.navy,fontWeight:700,cursor:"pointer"}}>Contact</button>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
-  const [gated, setGated] = useState(true);
+  const [gated, setGated] = useState(() => {
+    try { return sessionStorage.getItem("wsp_ruo_ack") !== "1"; } catch { return true; }
+  });
   const [cart,  setCart]  = useState([]);
   const [copen, setCopen] = useState(false);
   const [page,  setPageState] = useState(() => pageIdFromPath(window.location.pathname));
@@ -2200,6 +2400,8 @@ export default function App() {
   const [partnerModalOpen, setPartnerModalOpen] = useState(false);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [quoteModalOpen, setQuoteModalOpen] = useState(false);
+  const [quotePreset, setQuotePreset] = useState("");
+  const headerRef = useRef(null);
   const [consultationRequest, setConsultationRequest] = useState(null);
   const [navOpen, setNavOpen] = useState(false);
   const [productsMenuOpen, setProductsMenuOpen] = useState(false);
@@ -2220,7 +2422,17 @@ export default function App() {
     setNavOpen(false);
     setProductsMenuOpen(false);
     const path = (PAGES[id] || PAGES.home).path;
-    if (window.location.pathname !== path) window.history.pushState({page:id}, "", path);
+    if (path && window.location.pathname !== path) window.history.pushState({page:id}, "", path);
+    window.scrollTo(0, 0);
+  };
+  const openQuote = (products = "") => {
+    setQuotePreset(products || "");
+    setQuoteModalOpen(true);
+    setNavOpen(false);
+  };
+  const acknowledgeGate = () => {
+    try { sessionStorage.setItem("wsp_ruo_ack", "1"); } catch { /* private mode */ }
+    setGated(false);
   };
 
   // Used by both the homepage quick-link cards and the header's "All
@@ -2242,12 +2454,40 @@ export default function App() {
   // can never drift apart. "View Full Catalog" reuses the exact same
   // unfiltered navigation as every other plain nav link.
   const productMenuItems = [
-    { label: "Peptides", onSelect: () => goToCatalogCategory("Peptides") },
-    { label: "Bio Regulators", onSelect: () => goToCatalogCategory("Bio Regulators") },
-    { label: "Sprays, Creams & Capsules", onSelect: () => goToCatalogCategory(SPRAYS_CREAMS_CAPSULES) },
-    { label: "Custom Production", onSelect: () => goToCatalogCategory(CUSTOM_PRODUCTION_FILTER) },
-    { label: "View Full Catalog", onSelect: () => setPage("catalog") },
+    { label: "Peptides", href: "/catalog", onSelect: () => goToCatalogCategory("Peptides") },
+    { label: "Bio Regulators", href: "/catalog", onSelect: () => goToCatalogCategory("Bio Regulators") },
+    { label: "Sprays, Creams & Capsules", href: "/catalog", onSelect: () => goToCatalogCategory(SPRAYS_CREAMS_CAPSULES) },
+    { label: "Custom Production", href: "/catalog", onSelect: () => goToCatalogCategory(CUSTOM_PRODUCTION_FILTER) },
+    { label: "View Full Catalog", href: "/catalog", onSelect: () => setPage("catalog") },
   ];
+  const desktopLink = (active) => ({
+    background: "none",
+    border: "none",
+    padding: "0 13px",
+    height: 62,
+    display: "inline-flex",
+    alignItems: "center",
+    fontSize: 12,
+    fontWeight: 600,
+    color: active ? C.gold : "rgba(255,255,255,0.82)",
+    borderBottom: active ? "2px solid " + C.gold : "2px solid transparent",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+    letterSpacing: 0.2,
+    boxSizing: "border-box",
+  });
+  const mobileLink = (active) => ({
+    background: "none",
+    border: "none",
+    borderBottom: "1px solid rgba(255,255,255,0.08)",
+    padding: "14px 20px",
+    minHeight: 48,
+    display: "block",
+    textAlign: "left",
+    fontSize: 16,
+    fontWeight: 600,
+    color: active ? C.gold : "rgba(255,255,255,0.9)",
+  });
 
   useEffect(() => {
     const onPop = () => setPageState(pageIdFromPath(window.location.pathname));
@@ -2306,17 +2546,45 @@ export default function App() {
     });
   }, [page]);
 
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const apply = () => document.documentElement.style.setProperty("--site-header-height", `${el.offsetHeight}px`);
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [gated, page]);
+
   useEffect(() => {
-    const cfg = PAGES[page] || PAGES.home;
-    const fullTitle = `${cfg.seoTitle} | WholesaleUSPeptides.com`;
-    const url = SITE_URL + (cfg.path === "/" ? "/" : cfg.path);
+    const cfg = PAGES[page] || PAGES.notFound;
+    const fullTitle = cfg.seoTitle.includes("WholesaleUSPeptides.com") ? cfg.seoTitle : `${cfg.seoTitle} | WholesaleUSPeptides.com`;
+    const noindex = ["orderStatus","adminLogin","adminOrders","adminOrderDetail","notFound"].includes(page);
+    const url = !cfg.path || noindex ? SITE_URL + "/" : SITE_URL + (cfg.path === "/" ? "/" : cfg.path);
+    const image = SITE_URL + "/images/og-cover.jpg";
     document.title = fullTitle;
     upsertMeta("name", "description", cfg.description);
-    upsertMeta("name", "robots", ["orderStatus","adminLogin","adminOrders","adminOrderDetail"].includes(page) ? "noindex,nofollow" : "index,follow");
+    upsertMeta("name", "robots", noindex ? "noindex, nofollow" : "index, follow");
     upsertCanonical(url);
+    upsertMeta("property", "og:type", "website");
+    upsertMeta("property", "og:site_name", "WholesaleUSPeptides.com");
     upsertMeta("property", "og:title", fullTitle);
     upsertMeta("property", "og:description", cfg.description);
     upsertMeta("property", "og:url", url);
+    upsertMeta("property", "og:image", image);
+    upsertMeta("name", "twitter:card", "summary_large_image");
+    upsertMeta("name", "twitter:title", fullTitle);
+    upsertMeta("name", "twitter:description", cfg.description);
+    upsertMeta("name", "twitter:image", image);
+    upsertJsonLd("breadcrumb-jsonld", (!cfg.path || page === "home" || noindex) ? null : {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: SITE_URL + "/" },
+        { "@type": "ListItem", position: 2, name: cfg.title, item: SITE_URL + cfg.path },
+      ],
+    });
+    upsertJsonLd("catalog-jsonld", page === "catalog" ? catalogJsonLd() : null);
   }, [page]);
 
   // Order-status and admin pages are standalone experiences (their own
@@ -2327,8 +2595,6 @@ export default function App() {
   if (page === "adminLogin") return <AdminLoginPage/>;
   if (page === "adminOrders") return <AdminOrdersListPage/>;
   if (page === "adminOrderDetail") return <AdminOrderDetailPage/>;
-
-  if (gated) return <Gate ok={()=>setGated(false)}/>;
 
   const addToCart = (p, variant, qty) => {
     // Defense-in-depth: a Custom Production variant or a quantity that
@@ -2352,88 +2618,80 @@ export default function App() {
   };
 
   return (
-    <div style={{fontFamily:"'Inter',sans-serif",background:C.off,minHeight:"100vh"}}>
+    <div style={{fontFamily:FONT,background:C.off,minHeight:"100vh"}}>
+      <a className="skip-link" href="#main">Skip to content</a>
+      {gated && <Gate ok={acknowledgeGate}/>}
+      <div {...(gated ? { inert: "" } : {})}>
       <CartDrawer cart={cart} setCart={setCart} open={copen} setOpen={setCopen} setPage={setPage}/>
       <PartnerAccessModal open={partnerModalOpen} onClose={()=>setPartnerModalOpen(false)} unlocked={partnerUnlocked} onUnlock={unlockPartnerAccess} setPage={setPage}/>
       <ContactModal open={contactModalOpen} onClose={()=>setContactModalOpen(false)}/>
-      <QuoteRequestModal open={quoteModalOpen} onClose={()=>setQuoteModalOpen(false)}/>
+      <QuoteRequestModal open={quoteModalOpen} onClose={()=>setQuoteModalOpen(false)} initialProducts={quotePreset}/>
       <ConsultationModal open={!!consultationRequest} onClose={()=>setConsultationRequest(null)} context={consultationRequest}/>
-      <PersistentQuoteCTA onClick={()=>setQuoteModalOpen(true)}/>
-      <div style={{background:C.navy2,color:C.gold,textAlign:"center",padding:"9px",fontSize:9,letterSpacing:2.5,fontWeight:600,textTransform:"uppercase"}}>
+      <PersistentQuoteCTA onClick={()=>openQuote()}/>
+      <header ref={headerRef} className="site-header">
+      <div style={{background:C.navy2,color:C.gold,textAlign:"center",padding:"9px 12px",fontSize:11,letterSpacing:1.4,fontWeight:600,textTransform:"uppercase"}}>
         Wholesale Manufacturing — American Manufacturing — Independent Testing — RUO Only
       </div>
-      <nav className="site-nav" style={{background:C.navy,padding:"0 40px",display:"flex",alignItems:"center",justifyContent:"space-between",height:62,position:"sticky",top:0,zIndex:700,borderBottom:"1px solid rgba(201,168,76,0.15)"}}>
-        <button onClick={()=>setPage("home")} style={{background:"none",border:"none",cursor:"pointer",textAlign:"left",flexShrink:0}}>
-          <div style={{fontSize:14,fontWeight:800,color:C.white,fontFamily:"Georgia,serif"}}>WholesaleUSPeptides.com</div>
-          <div style={{fontSize:7,letterSpacing:3,color:C.gold,textTransform:"uppercase",marginTop:2,opacity:0.8}}>Wholesale Manufacturing & White Label</div>
-        </button>
-        <div className="nav-links" style={{display:"flex",position:"relative"}}>
-          <button key="home" onClick={()=>setPage("home")} style={{background:"none",border:"none",padding:"0 13px",height:62,fontSize:10,fontWeight:600,color:page==="home"?C.gold:"rgba(255,255,255,0.5)",borderBottom:page==="home"?"2px solid "+C.gold:"2px solid transparent",cursor:"pointer",whiteSpace:"nowrap",letterSpacing:0.3}}>
-            Home
-          </button>
+      <nav className="site-nav" aria-label="Primary" style={{background:C.navy,padding:"0 16px",display:"flex",alignItems:"center",gap:8,height:62,borderBottom:"1px solid rgba(201,168,76,0.15)"}}>
+        <SpaLink href="/" onNavigate={()=>setPage("home")} className="nav-brand" style={{background:"none",textAlign:"left",minWidth:0,flex:"1 1 auto"}}>
+          <div className="nav-brand-name" style={{fontSize:14,fontWeight:800,color:C.white,fontFamily:"Georgia,serif"}}>WholesaleUSPeptides.com</div>
+          <div className="nav-brand-sub" style={{fontSize:8,letterSpacing:2,color:C.gold,textTransform:"uppercase",marginTop:2}}>Wholesale Manufacturing & White Label</div>
+        </SpaLink>
+        <div className="nav-links" style={{display:"flex",position:"relative",flexShrink:0}}>
+          <SpaLink href="/" onNavigate={()=>setPage("home")} aria-current={page==="home"?"page":undefined} style={desktopLink(page==="home")}>Home</SpaLink>
           <button
+            type="button"
             onClick={()=>setProductsMenuOpen(o=>!o)}
             aria-haspopup="true" aria-expanded={productsMenuOpen}
-            style={{background:"none",border:"none",padding:"0 13px",height:62,fontSize:10,fontWeight:600,display:"flex",alignItems:"center",gap:5,color:(page==="catalog"||productsMenuOpen)?C.gold:"rgba(255,255,255,0.5)",borderBottom:page==="catalog"?"2px solid "+C.gold:"2px solid transparent",cursor:"pointer",whiteSpace:"nowrap",letterSpacing:0.3}}>
+            style={{...desktopLink(page==="catalog"||productsMenuOpen), gap:5}}>
             All Products
             <span aria-hidden="true" style={{fontSize:8,transform:productsMenuOpen?"rotate(180deg)":"none",transition:"transform 0.15s"}}>▾</span>
           </button>
-          {[["wl","White Label"],["about","Standards"],["coa","Batch Verification"]].map(([id,l])=>(
-            <button key={id} onClick={()=>setPage(id)} style={{background:"none",border:"none",padding:"0 13px",height:62,fontSize:10,fontWeight:600,color:page===id?C.gold:"rgba(255,255,255,0.5)",borderBottom:page===id?"2px solid "+C.gold:"2px solid transparent",cursor:"pointer",whiteSpace:"nowrap",letterSpacing:0.3}}>
-              {l}
-            </button>
-          ))}
+          <SpaLink href="/white-label" onNavigate={()=>setPage("wl")} aria-current={page==="wl"?"page":undefined} style={desktopLink(page==="wl")}>White Label</SpaLink>
+          <SpaLink href="/standards" onNavigate={()=>setPage("about")} aria-current={page==="about"?"page":undefined} style={desktopLink(page==="about")}>Standards</SpaLink>
+          <SpaLink href="/batch-verification" onNavigate={()=>setPage("coa")} aria-current={page==="coa"?"page":undefined} style={desktopLink(page==="coa")}>Batch Verification</SpaLink>
+          <SpaLink href="/contact" onNavigate={()=>setPage("contact")} aria-current={page==="contact"?"page":undefined} style={desktopLink(page==="contact")}>Contact</SpaLink>
           {productsMenuOpen && (
             <>
-              {/* Transparent full-viewport catcher: any click outside the
-                  panel closes it. Sits below the nav (which stays on top,
-                  so the toggle button itself remains clickable to close)
-                  but above everything else. */}
               <div onClick={()=>setProductsMenuOpen(false)} style={{position:"fixed",inset:0,zIndex:690}}/>
-              <div className="products-dropdown" style={{position:"absolute",top:"100%",left:13,background:C.white,minWidth:240,boxShadow:"0 16px 34px rgba(5,17,31,0.22)",border:"1px solid "+C.mist,zIndex:750,display:"flex",flexDirection:"column",padding:"6px 0"}}>
-                {productMenuItems.map(({label,onSelect})=>(
-                  <button key={label} onClick={onSelect} style={{background:"none",border:"none",padding:"12px 18px",textAlign:"left",fontSize:12,fontWeight:600,color:C.navy,cursor:"pointer",whiteSpace:"nowrap"}}
-                    onMouseEnter={e=>e.currentTarget.style.background=C.off} onMouseLeave={e=>e.currentTarget.style.background="none"}>
+              <div className="products-dropdown" style={{position:"absolute",top:"100%",left:0,background:C.white,minWidth:240,boxShadow:"0 16px 34px rgba(5,17,31,0.22)",border:"1px solid "+C.mist,zIndex:750,display:"flex",flexDirection:"column",padding:"6px 0"}}>
+                {productMenuItems.map(({label,href,onSelect})=>(
+                  <SpaLink key={label} href={href} onNavigate={onSelect} style={{padding:"12px 18px",textAlign:"left",fontSize:14,fontWeight:600,color:C.navy,display:"block"}}
+                    onMouseEnter={e=>e.currentTarget.style.background=C.off} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                     {label}
-                  </button>
+                  </SpaLink>
                 ))}
               </div>
             </>
           )}
         </div>
-        <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
-          <button className="nav-mobile-toggle" onClick={()=>setNavOpen(o=>!o)} aria-label={navOpen?"Close navigation menu":"Open navigation menu"} aria-expanded={navOpen} style={{background:"none",border:"1px solid rgba(201,168,76,0.4)",color:C.gold,fontSize:16,width:36,height:36,cursor:"pointer",lineHeight:1}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
+          <button type="button" className="nav-mobile-toggle" onClick={()=>setNavOpen(o=>!o)} aria-label={navOpen?"Close navigation menu":"Open navigation menu"} aria-expanded={navOpen} style={{background:"none",border:"1px solid rgba(201,168,76,0.5)",color:C.gold,fontSize:18,width:40,height:40,cursor:"pointer",lineHeight:1}}>
             {navOpen ? "×" : "☰"}
           </button>
-          <button onClick={()=>setCopen(true)} style={{background:C.gold,border:"none",color:C.navy,padding:"9px 18px",fontSize:10,fontWeight:800,letterSpacing:1.5,textTransform:"uppercase",cursor:"pointer",flexShrink:0}}>
-            {count>0?"Order ("+count+")":"Request Pricing"}
+          <button type="button" className="nav-cta" onClick={()=>setCopen(true)}>
+            <span className="nav-cta-full">{count>0?"Order ("+count+")":"Request Pricing"}</span>
+            <span className="nav-cta-short">{count>0?String(count):"Pricing"}</span>
           </button>
         </div>
-        {navOpen && (
-          // Anchored to the nav's own bottom edge (top:100%) rather than a
-          // fixed viewport offset, so it lands correctly whether the sticky
-          // nav is still in normal flow below the announcement bar or
-          // already stuck to the top of the viewport after scrolling.
-          <div className="nav-mobile-panel" style={{position:"absolute",top:"100%",left:0,right:0,background:C.navy,borderBottom:"1px solid rgba(201,168,76,0.25)",boxShadow:"0 12px 24px rgba(5,17,31,0.3)",display:"flex",flexDirection:"column",padding:"6px 0",maxHeight:"calc(100vh - 62px)",overflowY:"auto"}}>
-            <button onClick={()=>setPage("home")} style={{background:"none",border:"none",padding:"15px 24px",textAlign:"left",fontSize:12,fontWeight:600,color:page==="home"?C.gold:"rgba(255,255,255,0.7)",borderBottom:"1px solid rgba(255,255,255,0.06)",cursor:"pointer"}}>
-              Home
-            </button>
-            <div style={{padding:"14px 24px 6px",fontSize:9,letterSpacing:2,color:C.gold,textTransform:"uppercase",fontWeight:700}}>All Products</div>
-            {productMenuItems.map(({label,onSelect})=>(
-              <button key={label} onClick={onSelect} style={{background:"none",border:"none",padding:"14px 24px",textAlign:"left",fontSize:12,fontWeight:600,color:"rgba(255,255,255,0.7)",borderBottom:"1px solid rgba(255,255,255,0.06)",cursor:"pointer",minHeight:48}}>
-                {label}
-              </button>
-            ))}
-            {[["wl","White Label"],["about","Standards"],["coa","Batch Verification"]].map(([id,l])=>(
-              <button key={id} onClick={()=>setPage(id)} style={{background:"none",border:"none",padding:"15px 24px",textAlign:"left",fontSize:12,fontWeight:600,color:page===id?C.gold:"rgba(255,255,255,0.7)",borderBottom:"1px solid rgba(255,255,255,0.06)",cursor:"pointer"}}>
-                {l}
-              </button>
-            ))}
-          </div>
-        )}
       </nav>
-      {page==="home"    && <><Hero setPage={setPage}/><WhyPartners/><WhoWeServe/><UnlockPartnerCTA partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} setPage={setPage}/><StatsStrip/><TrustBanner/><LabTestingSection/><HomeSections setPage={setPage} goToCatalogCategory={goToCatalogCategory} onContactClick={()=>setContactModalOpen(true)}/></>}
-      {page==="catalog" && <Catalog addToCart={addToCart} openCart={()=>setCopen(true)} partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} onRequestConsultation={(type,ctx)=>setConsultationRequest({type,...ctx})} initialCategory={catalogCategory}/>}
+      </header>
+      {navOpen && (
+        <div className="nav-mobile-panel" role="dialog" aria-modal="true" aria-label="Site menu">
+          <SpaLink href="/" onNavigate={()=>setPage("home")} style={mobileLink(page==="home")}>Home</SpaLink>
+          <div style={{padding:"14px 20px 4px",fontSize:11,letterSpacing:1.5,color:C.gold,textTransform:"uppercase",fontWeight:700}}>All Products</div>
+          {productMenuItems.map(({label,href,onSelect})=>(
+            <SpaLink key={label} href={href} onNavigate={onSelect} style={mobileLink(false)}>{label}</SpaLink>
+          ))}
+          <SpaLink href="/white-label" onNavigate={()=>setPage("wl")} style={mobileLink(page==="wl")}>White Label</SpaLink>
+          <SpaLink href="/standards" onNavigate={()=>setPage("about")} style={mobileLink(page==="about")}>Standards</SpaLink>
+          <SpaLink href="/batch-verification" onNavigate={()=>setPage("coa")} style={mobileLink(page==="coa")}>Batch Verification</SpaLink>
+          <SpaLink href="/contact" onNavigate={()=>setPage("contact")} style={mobileLink(page==="contact")}>Contact</SpaLink>
+        </div>
+      )}
+      <main id="main">
+      {page==="home"    && <><Hero setPage={setPage} onRequestQuote={()=>openQuote()}/><WhyPartners/><WhoWeServe/><UnlockPartnerCTA partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} setPage={setPage}/><StatsStrip/><TrustBanner/><LabTestingSection/><HomeSections setPage={setPage} goToCatalogCategory={goToCatalogCategory}/></>}
+      {page==="catalog" && <Catalog addToCart={addToCart} openCart={()=>setCopen(true)} partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} onRequestConsultation={(type,ctx)=>setConsultationRequest({type,...ctx})} onRequestAvailability={(p,variant)=>openQuote(`${p.n} ${variant.s}`)} initialCategory={catalogCategory}/>}
       {page==="wl"      && <WLPage setPage={setPage}/>}
       {page==="about"   && <AboutPage/>}
       {page==="coa"     && <COAPage/>}
@@ -2441,6 +2699,11 @@ export default function App() {
       {page==="terms"     && <TermsOfServicePage/>}
       {page==="disclaimer"&& <DisclaimerPage/>}
       {page==="cookies"   && <CookiePolicyPage/>}
+      {page==="contact" && <ContactPage setPage={setPage} onQuote={()=>openQuote()}/>}
+      {page==="notFound" && <NotFoundPage setPage={setPage}/>}
+      <Footer setPage={setPage}/>
+      </main>
+      </div>
     </div>
   );
 }
