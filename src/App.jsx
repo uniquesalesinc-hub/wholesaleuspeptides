@@ -608,6 +608,35 @@ function nextVolumeBreak(variant, qty, cat) {
     }) || null;
 }
 
+// Total milligrams stated on a size. Blends sum each component ("10/10 mg"
+// is 20). Sprays and single vials use the mg amount in the size. Milligrams
+// are never inferred from a description or invented when the size has none.
+function totalMilligrams(size) {
+  const text = String(size || "");
+  const blend = text.match(/(\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)+)\s*mg/i);
+  if (blend) {
+    return blend[1].split("/").reduce((sum, part) => sum + parseFloat(part), 0);
+  }
+  const single = text.match(/(\d+(?:\.\d+)?)\s*mg/i);
+  return single ? parseFloat(single[1]) : null;
+}
+
+function showsPerMilligram(product) {
+  const display = displayCategory(product);
+  if (product.c === "Capsules" || display === "Capsules") return false;
+  if (product.c === "Topicals" || display === "Topicals" || display === "Creams") return false;
+  if (product.c === "Sprays" || display === "Sprays") return true;
+  return ["Peptides", "GLP", "Blends", "Bio Regulators"].includes(product.c)
+    || ["WP Research", "Single Peptides", "Blends", "Bioregulators", "Peptides"].includes(display);
+}
+
+function perMilligramLabel(price, size) {
+  if (!hasPrice(price)) return "";
+  const mg = totalMilligrams(size);
+  if (!mg) return "";
+  return "$" + (price / mg).toFixed(2) + "/mg";
+}
+
 // ── PRODUCT CARD ──────────────────────────────────────────────────────────────
 function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequestConsultation, onRequestAvailability, onOpenProduct }) {
   const [hov, setHov] = useState(false);
@@ -628,6 +657,9 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
       style={{background:C.white,border:"1px solid "+(hov?C.gold:C.mist),display:"flex",flexDirection:"column",transition:"all 0.25s ease",boxShadow:hov?"0 12px 32px rgba(5,17,31,0.16)":"0 2px 8px rgba(5,17,31,0.04)",transform:hov?"translateY(-4px)":"translateY(0)"}}>
       <div style={{position:"relative",flexShrink:0,transform:hov?"scale(1.03)":"scale(1)",transition:"transform 0.35s ease",overflow:"hidden"}}>
         <ProductVisual name={p.n} strength={variant.s} cat={p.c} image={p.image}/>
+        {showsPerMilligram(p) && perMilligramLabel(price, variant.s) && (
+          <span className="per-mg-badge">{perMilligramLabel(price, variant.s)}</span>
+        )}
         {p.hot===1 && <div style={{position:"absolute",top:9,left:9,background:C.navy,color:C.gold,fontSize:8,fontWeight:700,letterSpacing:2,textTransform:"uppercase",padding:"3px 8px",zIndex:2}}>Top Seller</div>}
         <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:C.gold,zIndex:2}}/>
       </div>
