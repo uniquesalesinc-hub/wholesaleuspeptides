@@ -41,6 +41,21 @@ export function surchargeMultiplier(qty, category, variant) {
   return 1;
 }
 
+// Capsules, sprays, and topicals that carry sheet prices use this ladder
+// instead of R1–T5. 5–9 is Q5, 10–19 is Q10, and 20 or more is Q20.
+// Other products, including 30 mL sprays and unmatched capsule or topical
+// listings, do not set formatQtyLadder and keep the standard ladder.
+export const FORMAT_QTY_TIERS = [
+  {id:"Q5",  label:"5+",  min:5,  max:9},
+  {id:"Q10", label:"10+", min:10, max:19},
+  {id:"Q20", label:"20+", min:20, max:null},
+];
+
+export function formatQtyBreaks(variant) {
+  if (!variant || !variant.formatQtyLadder) return null;
+  return FORMAT_QTY_TIERS.map(t => ({...t, price: variant[t.id]}));
+}
+
 export function tierForQty(qty, minQty = DEFAULT_MIN_QTY) {
   const q = Math.max(minQty, qty || minQty);
   for (const t of TIERS) {
@@ -56,6 +71,11 @@ export function tierForQty(qty, minQty = DEFAULT_MIN_QTY) {
 // that bracket's price — so every existing `variant[tier]` price lookup
 // elsewhere in the app keeps working unchanged, standard products included.
 export function resolveTier(variant, qty) {
+  if (variant && variant.formatQtyLadder) {
+    const q = Math.max(DEFAULT_MIN_QTY, qty || DEFAULT_MIN_QTY);
+    const bracket = FORMAT_QTY_TIERS.find(b => q >= b.min && (b.max === null || q <= b.max));
+    return (bracket || FORMAT_QTY_TIERS[0]).id;
+  }
   if (variant && variant.customTierRanges) {
     const q = Math.max(DEFAULT_MIN_QTY, qty || DEFAULT_MIN_QTY);
     const bracket = variant.customTierRanges.find(b => q >= b.min && (b.max === null || q <= b.max));
@@ -78,6 +98,7 @@ export function unitPriceFor(variant, qty, category) {
 // The lowest-quantity bracket's price, for the "Starting At" display —
 // falls back to R1 for every standard (non-custom-tier) product.
 export function startingPrice(variant) {
+  if (variant && variant.formatQtyLadder) return variant.Q5;
   if (variant && variant.customTierRanges) {
     return variant[variant.customTierRanges[0].id];
   }

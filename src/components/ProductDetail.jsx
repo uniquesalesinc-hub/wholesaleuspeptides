@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DEFAULT_MIN_QTY, fmt, hasPrice, unitPriceFor, NO_PRICE_LABEL } from "../lib/pricing";
+import { DEFAULT_MIN_QTY, fmt, hasPrice, unitPriceFor, NO_PRICE_LABEL, formatQtyBreaks } from "../lib/pricing";
 
 const NAVY = "#05111F";
 const GOLD = "#C9A84C";
@@ -16,6 +16,7 @@ export default function ProductDetail({ product, onBack, onQuote, onAdd }) {
   }
   const variant = product.variants[idx] || product.variants[0];
   const price = unitPriceFor(variant, DEFAULT_MIN_QTY, product.c);
+  const formatBreaks = formatQtyBreaks(variant);
   const contents = variant.contents || product.contents || (product.restored ? "" : `${product.n} is listed at ${variant.s}.`);
 
   return (
@@ -38,6 +39,13 @@ export default function ProductDetail({ product, onBack, onQuote, onAdd }) {
             ))}
           </div>
           <p style={{ fontSize: 22, fontWeight: 800, margin: "18px 0" }}>{hasPrice(price) ? `${fmt(price)} / unit at ${DEFAULT_MIN_QTY} units` : NO_PRICE_LABEL}</p>
+          {formatBreaks && (
+            <div style={{ fontSize: 14, lineHeight: 1.6, marginTop: -8, marginBottom: 12 }}>
+              {formatBreaks.map(b => (
+                <div key={b.id}>{b.label} {fmt(b.price)}</div>
+              ))}
+            </div>
+          )}
           <p style={{ fontSize: 13, color: "#4A5562" }}>Made in the USA. No imported finished product. Minimum order {DEFAULT_MIN_QTY} units per SKU. Third-party COAs on tested batches.</p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 16 }}>
             <button type="button" onClick={() => onAdd && onAdd(product, variant, 5)} style={{ background: NAVY, color: "#fff", border: "none", borderRadius: 999, padding: "14px 22px", fontWeight: 800, cursor: "pointer" }}>
