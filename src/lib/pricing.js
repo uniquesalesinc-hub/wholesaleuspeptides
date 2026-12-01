@@ -42,13 +42,13 @@ export function surchargeMultiplier(qty, category, variant) {
 }
 
 // Capsules, sprays, and topicals that carry sheet prices use this ladder
-// instead of R1–T5. 5–9 is Q5, 10–19 is Q10, and 20 or more is Q20.
-// Other products, including 30 mL sprays and unmatched capsule or topical
-// listings, do not set formatQtyLadder and keep the standard ladder.
+// instead of R1–T5. 5–19 units use the sheet's Tier 1 price (Q5). 20 or
+// more uses the sheet's Tier 2 price (Q20). The sheet's Tier 3 price is
+// not used. Other products, including 30 mL sprays and unmatched capsule
+// or topical listings, do not set formatQtyLadder and keep the standard ladder.
 export const FORMAT_QTY_TIERS = [
-  {id:"Q5",  label:"5+",  min:5,  max:9},
-  {id:"Q10", label:"10+", min:10, max:19},
-  {id:"Q20", label:"20+", min:20, max:null},
+  {id:"Q5",  label:"5–19", min:5,  max:19},
+  {id:"Q20", label:"20+",  min:20, max:null},
 ];
 
 export function formatQtyBreaks(variant) {
