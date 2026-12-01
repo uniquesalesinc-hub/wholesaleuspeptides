@@ -16,6 +16,7 @@ import { RESTORED_ROWS } from "./data/restoredCatalog.js";
 import { supabase, checkSupabaseAuth } from "./lib/supabaseClient.js";
 import SignInGate from "./components/SignInGate.jsx";
 import ProductDetail from "./components/ProductDetail.jsx";
+import { masterImageUrl } from "./lib/masterImage.js";
 
 const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
@@ -525,7 +526,7 @@ function masterFileFor(cat) {
 }
 
 function masterSrc(file, width) {
-  return `/images/master/${file}-${width}.webp`;
+  return masterImageUrl(file, width);
 }
 
 function masterAssetFor(cat) {
@@ -554,7 +555,7 @@ function MasterImage({ file, alt, sizes, priority = false, className, style }) {
         }
         img.dataset.fallback = "1";
         img.srcset = "";
-        img.src = `/images/master/${file}.png`;
+        img.src = masterImageUrl(file);
       }}
     />
   );

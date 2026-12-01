@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DEFAULT_MIN_QTY, fmt, hasPrice, unitPriceFor, NO_PRICE_LABEL, formatQtyBreaks } from "../lib/pricing";
+import { masterImageUrl } from "../lib/masterImage.js";
 
 const NAVY = "#05111F";
 const GOLD = "#C9A84C";
@@ -24,7 +25,7 @@ export default function ProductDetail({ product, onBack, onQuote, onAdd }) {
       <button type="button" onClick={onBack} style={{ background: "none", border: "none", color: NAVY, fontWeight: 700, cursor: "pointer", padding: 0, marginBottom: 16 }}>← Wholesale catalog</button>
       <div className="product-detail-grid">
         <div className="product-detail-visual">
-          <img src={product.image ? `/images/master/${product.image}-800.webp` : imageFor(product.c)} alt={`${product.n}, ${variant.s}`} width="800" height="800" />
+          <img src={product.image ? masterImageUrl(product.image, 800) : imageFor(product.c)} alt={`${product.n}, ${variant.s}`} width="800" height="800" />
         </div>
         <div>
           <div style={{ color: GOLD, fontSize: 12, fontWeight: 800, letterSpacing: "0.14em", textTransform: "uppercase" }}>{product.displayCategory}</div>
@@ -69,8 +70,8 @@ export default function ProductDetail({ product, onBack, onQuote, onAdd }) {
 }
 
 function imageFor(cat) {
-  if (cat === "Sprays") return "/images/master/master-spray-800.webp";
-  if (cat === "Topicals") return "/images/master/master-cream-pump-800.webp";
-  if (cat === "Capsules") return "/images/master/master-capsule-800.webp";
-  return "/images/master/master-vial-800.webp";
+  if (cat === "Sprays") return masterImageUrl("master-spray", 800);
+  if (cat === "Topicals") return masterImageUrl("master-cream-pump", 800);
+  if (cat === "Capsules") return masterImageUrl("master-capsule", 800);
+  return masterImageUrl("master-vial", 800);
 }
