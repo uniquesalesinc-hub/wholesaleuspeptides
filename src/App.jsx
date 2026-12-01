@@ -670,7 +670,7 @@ function perMilligramLabel(price, size) {
 }
 
 // ── PRODUCT CARD ──────────────────────────────────────────────────────────────
-function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequestConsultation, onRequestAvailability, onOpenProduct }) {
+function ProdCard({ p, onAdd, onOpenCart, onRequestConsultation, onRequestAvailability, onOpenProduct }) {
   const [hov, setHov] = useState(false);
   const [varIdx, setVarIdx] = useState(() => {
     const idx = p.variants.findIndex(v => fulfillmentStatus(v) === "in_stock");
@@ -731,12 +731,7 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
         <div style={{marginBottom:14}}>
           <span style={{display:"inline-block",padding:"3px 9px",fontSize:8,fontWeight:700,letterSpacing:1.5,textTransform:(variant.restored && fState === "custom_production") ? "none" : "uppercase",...BADGE_STYLE[fState]}}>{meta.badge}</span>
         </div>
-        {showPricing && (partnerUnlocked ? (
-          <div style={{marginBottom:14}}>
-            <div style={{fontSize:8,letterSpacing:1.5,color:C.stone,textTransform:"uppercase",fontWeight:700,marginBottom:6}}>Partner Pricing Unlocked</div>
-            <div style={{fontSize:11,color:C.stone,lineHeight:1.6}}>Pricing is calculated automatically for the quantity you select below.</div>
-          </div>
-        ) : (
+        {showPricing && (
           <div style={{marginBottom:14}}>
             {hasPrice(price) ? (
               <>
@@ -757,11 +752,8 @@ function ProdCard({ p, onAdd, onOpenCart, partnerUnlocked, onUnlockClick, onRequ
             ) : (
               <div style={{fontSize:12,fontWeight:700,color:C.navy,marginBottom:9}}>{NO_PRICE_LABEL}</div>
             )}
-            <button onClick={onUnlockClick} className="btn-polish" style={{width:"100%",padding:"8px 0",background:"transparent",border:"1px solid "+C.gold,color:C.navy,fontSize:9,fontWeight:700,letterSpacing:1.5,textTransform:"uppercase",cursor:"pointer"}}>
-              Unlock Partner Pricing
-            </button>
           </div>
-        ))}
+        )}
         {fState === "custom_production" ? (
           <div style={{background:C.navy,border:"1px solid "+C.gold,padding:"14px",marginBottom:16}}>
             <div style={{fontSize:8,letterSpacing:1.5,color:C.gold,textTransform:variant.restored?"none":"uppercase",fontWeight:700,marginBottom:6}}>Custom Production</div>
@@ -910,7 +902,7 @@ function Catalog({ addToCart, openCart, partnerUnlocked, onUnlockClick, initialC
         </div>
         <div style={{fontSize:10,color:C.stone,marginBottom:16}}>{rows.length} compounds — enter quantity, pricing is calculated automatically</div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:1,background:C.white}}>
-          {rows.map(p=><ProdCard key={p.id} p={p} onAdd={add} onOpenCart={openCart} partnerUnlocked={partnerUnlocked} onUnlockClick={onUnlockClick} onRequestConsultation={onRequestConsultation} onRequestAvailability={onRequestAvailability} onOpenProduct={onOpenProduct}/>)}
+          {rows.map(p=><ProdCard key={p.id} p={p} onAdd={add} onOpenCart={openCart} onRequestConsultation={onRequestConsultation} onRequestAvailability={onRequestAvailability} onOpenProduct={onOpenProduct}/>)}
         </div>
       </div>
     </div>
@@ -2774,7 +2766,7 @@ export default function App() {
         </div>
       )}
       <main id="main">
-      {page==="home"    && <><Hero setPage={setPage} onRequestQuote={()=>openQuote()}/><WhyPartners/><WhoWeServe/><UnlockPartnerCTA partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} setPage={setPage}/><StatsStrip/><TrustBanner/><LabTestingSection/><HomeSections setPage={setPage} goToCatalogCategory={goToCatalogCategory}/></>}
+      {page==="home"    && <><Hero setPage={setPage} onRequestQuote={()=>openQuote()}/><WhyPartners/><WhoWeServe/><StatsStrip/><TrustBanner/><LabTestingSection/><HomeSections setPage={setPage} goToCatalogCategory={goToCatalogCategory}/></>}
       {page==="catalog" && catalogSlug && <ProductDetail product={GROUPED.find((p) => p.slug === catalogSlug)} onBack={closeProduct} onQuote={openQuote} onAdd={addToCart}/>}
       {page==="catalog" && !catalogSlug && <Catalog addToCart={addToCart} openCart={()=>setCopen(true)} partnerUnlocked={partnerUnlocked} onUnlockClick={()=>setPartnerModalOpen(true)} onRequestConsultation={(type,ctx)=>setConsultationRequest({type,...ctx})} onRequestAvailability={(p,variant)=>openQuote(`${p.n} ${variant.s}`)} onOpenProduct={openProduct} initialCategory={catalogCategory}/>}
       {page==="wl"      && <WLPage setPage={setPage}/>}
