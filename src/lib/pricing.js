@@ -51,9 +51,19 @@ export const FORMAT_QTY_TIERS = [
   {id:"Q20", label:"20+",  min:20, max:null},
 ];
 
+// A SKU may carry its own qtyBands (id, label, min, max) when its breakpoints
+// differ from the shared 5–19 / 20+ ladder. Prices live on fields named by id.
+export function qtyBandsFor(variant) {
+  if (!variant) return null;
+  if (Array.isArray(variant.qtyBands) && variant.qtyBands.length) return variant.qtyBands;
+  if (variant.formatQtyLadder) return FORMAT_QTY_TIERS;
+  return null;
+}
+
 export function formatQtyBreaks(variant) {
-  if (!variant || !variant.formatQtyLadder) return null;
-  return FORMAT_QTY_TIERS.map(t => ({...t, price: variant[t.id]}));
+  const bands = qtyBandsFor(variant);
+  if (!bands) return null;
+  return bands.map(t => ({...t, price: variant[t.id]}));
 }
 
 export function tierForQty(qty, minQty = DEFAULT_MIN_QTY) {
@@ -71,10 +81,11 @@ export function tierForQty(qty, minQty = DEFAULT_MIN_QTY) {
 // that bracket's price — so every existing `variant[tier]` price lookup
 // elsewhere in the app keeps working unchanged, standard products included.
 export function resolveTier(variant, qty) {
-  if (variant && variant.formatQtyLadder) {
+  const bands = qtyBandsFor(variant);
+  if (bands) {
     const q = Math.max(DEFAULT_MIN_QTY, qty || DEFAULT_MIN_QTY);
-    const bracket = FORMAT_QTY_TIERS.find(b => q >= b.min && (b.max === null || q <= b.max));
-    return (bracket || FORMAT_QTY_TIERS[0]).id;
+    const bracket = bands.find(b => q >= b.min && (b.max === null || q <= b.max));
+    return (bracket || bands[0]).id;
   }
   if (variant && variant.customTierRanges) {
     const q = Math.max(DEFAULT_MIN_QTY, qty || DEFAULT_MIN_QTY);
@@ -98,7 +109,8 @@ export function unitPriceFor(variant, qty, category) {
 // The lowest-quantity bracket's price, for the "Starting At" display —
 // falls back to R1 for every standard (non-custom-tier) product.
 export function startingPrice(variant) {
-  if (variant && variant.formatQtyLadder) return variant.Q5;
+  const bands = qtyBandsFor(variant);
+  if (bands) return variant[bands[0].id];
   if (variant && variant.customTierRanges) {
     return variant[variant.customTierRanges[0].id];
   }
