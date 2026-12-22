@@ -259,7 +259,7 @@ function upsertCanonical(href) {
 // bar entirely (still reachable via "All" and search) — see CATEGORY_DISPLAY.
 // Every product stays in its natural category — availability is handled at
 // the variant level (see fulfillmentStatus below), not by a separate category.
-const CATS = ["All","Single Peptides","WP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies","Peptides","Bio Regulators"];
+const CATS = ["All","Single Peptides","WP Research","Bioregulators","Blends","Sprays","Topicals","Capsules","Lab Supplies","New Products","Peptides","Bio Regulators"];
 
 // Maps each internal product-data category to the label customers see.
 // This is a display-only mapping — it never changes the underlying `c`
@@ -291,6 +291,9 @@ const CUSTOM_PRODUCTION_FILTER = "Custom Production";
 // (so pricing/data stay untouched) but also shown under these customer-
 // facing tabs. Recon Water stays out of Sprays/Creams/Capsules — it's not
 // added to those categories' lists below.
+// New Products (David, Dec 22, 2026): mirrors the 5 items tagged "new-products" on
+// La Peptides. Listed by slug so each item keeps its own category as well.
+const NEW_PRODUCT_SLUGS = new Set(["tesamorelin-ipamorelin-blend","pp405","atx304-capsules","slu-pp-915-capsules","slu-pp-915-bam15-capsules"]);
 const CROSS_LISTED_CATEGORIES = {};
 
 // Shared by the catalog's own pill filter (plain CATS values, exact
@@ -299,6 +302,7 @@ function matchesCatalogFilter(p, cat) {
   if (cat === "All") return true;
   if (cat === SPRAYS_CREAMS_CAPSULES) return ["Sprays","Topicals","Capsules"].includes(displayCategory(p));
   if (cat === CUSTOM_PRODUCTION_FILTER) return p.variants.some(v => v.stockStatus === "custom_production");
+  if (cat === "New Products") return NEW_PRODUCT_SLUGS.has(p.slug) && !p.restored;
   if (displayCategory(p) === cat) return true;
   const crossListed = CROSS_LISTED_CATEGORIES[p.c];
   return !!crossListed && crossListed.includes(cat);
@@ -405,7 +409,7 @@ const GROUPED = groupProducts(P);
 // GROUPED), so it reads as prominent supporting inventory rather than a
 // peptide or bio regulator itself, without duplicating or moving the
 // underlying product record.
-const TOPICALS_AT_END = new Set(["PP405", "AHK-Cu Tincture", "GHK-Cu Tincture"]);
+const TOPICALS_AT_END = new Set(["PP405", "PP405 + AHK-Cu", "LA405 + AHK-Cu", "AHK-Cu Tincture", "GHK-Cu Tincture"]);
 function catalogGroupRank(p) {
   const display = displayCategory(p);
   if (p.c === "Sprays" || display === "Sprays") return 1;
